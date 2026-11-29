@@ -1,3 +1,4 @@
+pub mod bonsai_ocr;
 pub mod demo_harness;
 pub mod document_grouping;
 pub mod document_models;

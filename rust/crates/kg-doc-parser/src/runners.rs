@@ -1062,6 +1062,26 @@ pub fn run_layerwise_recursive_workflow(
     provider: &dyn LayerwiseLevelProvider,
     pointer_corrector: PointerCorrector,
 ) -> Result<WorkflowCommandResult> {
+    run_layerwise_recursive_workflow_with_strategies(
+        source_path,
+        output_dir,
+        max_depth,
+        SplitStrategy::ExcerptFirst,
+        SplitStrategy::BoundaryFirst,
+        provider,
+        pointer_corrector,
+    )
+}
+
+pub fn run_layerwise_recursive_workflow_with_strategies(
+    source_path: &Path,
+    output_dir: &Path,
+    max_depth: u64,
+    initial_strategy: SplitStrategy,
+    fallback_strategy: SplitStrategy,
+    provider: &dyn LayerwiseLevelProvider,
+    pointer_corrector: PointerCorrector,
+) -> Result<WorkflowCommandResult> {
     let output_dir = output_dir.to_path_buf();
     std::fs::create_dir_all(&output_dir)?;
     let probe_path = output_dir.join("workflow-events.jsonl");
@@ -1092,9 +1112,9 @@ pub fn run_layerwise_recursive_workflow(
             current_depth: 0,
             max_depth,
             allow_review: true,
-            split_strategy: SplitStrategy::ExcerptFirst,
-            fallback_split_strategy: SplitStrategy::BoundaryFirst,
-            strategy_history: vec![SplitStrategy::ExcerptFirst],
+            split_strategy: initial_strategy,
+            fallback_split_strategy: fallback_strategy,
+            strategy_history: vec![initial_strategy],
             strategy_switch_count: 0,
             mode: "workflow_layered".to_string(),
             layer_attempts: Map::new(),
@@ -1503,6 +1523,78 @@ mod tests {
         assert_eq!(result.extra["node_count"], 3);
         assert_eq!(result.extra["edge_count"], 2);
         assert!(result.summary_path.exists());
+    }
+
+    #[test]
+    fn recursive_workflow_accepts_boundary_first_as_initial_strategy() {
+        let temp = tempfile::tempdir().unwrap();
+        let document = temp.path().join("legacy-doc");
+        std::fs::create_dir_all(&document).unwrap();
+        std::fs::write(
+            document.join("page_1.json"),
+            serde_json::json!({"pdf_page_num": 1, "OCR_text_clusters": [{"text": "Alpha page"}], "non_text_objects": []}).to_string(),
+        )
+        .unwrap();
+        let observed = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let observed_by_provider = observed.clone();
+        let provider = move |context: &CurrentLayerContext,
+                             _source_map: &Value,
+                             _document: &Value|
+              -> Result<CurrentLayerResult> {
+            observed_by_provider
+                .lock()
+                .unwrap()
+                .push(context.split_strategy);
+            let children = [("child-1", "Alpha", 0, 4), ("child-2", "page", 6, 9)]
+                .into_iter()
+                .map(|(node_id, title, start_char, end_char)| {
+                    crate::parser_core::LayerChildCandidate {
+                        node_id: node_id.to_string(),
+                        parent_node_id: context.parent_node_ids[0].clone(),
+                        title: title.to_string(),
+                        node_type: "TEXT_FLOW".to_string(),
+                        total_content_pointers: vec![HydratedTextPointer {
+                            source_cluster_id: "p1_c0".to_string(),
+                            start_char,
+                            end_char,
+                            verbatim_text: title.to_string(),
+                            start_delimiter: None,
+                            end_delimiter: None,
+                            validation_method: None,
+                        }],
+                        expandable: false,
+                        metadata: Map::new(),
+                        child_candidates: Vec::new(),
+                    }
+                })
+                .collect();
+            Ok(CurrentLayerResult {
+                children,
+                satisfied: Some(true),
+                review_rounds: 0,
+                atomic_retained: false,
+                atomic_parent_ids: Vec::new(),
+                atomic_content_pointers_by_parent: Map::new(),
+                metadata: Map::new(),
+                validation_diagnostics: Vec::new(),
+            })
+        };
+
+        run_layerwise_recursive_workflow_with_strategies(
+            &document,
+            &temp.path().join("boundary-first"),
+            1,
+            SplitStrategy::BoundaryFirst,
+            SplitStrategy::ExcerptFirst,
+            &provider,
+            &default_pointer_corrector,
+        )
+        .unwrap();
+
+        assert_eq!(
+            *observed.lock().unwrap(),
+            vec![SplitStrategy::BoundaryFirst]
+        );
     }
 
     #[test]
