@@ -38,6 +38,8 @@ pub struct ProviderEndpointConfig {
     #[serde(default)]
     pub reasoning_effort: Option<String>,
     #[serde(default)]
+    pub reasoning_budget_tokens: Option<u64>,
+    #[serde(default)]
     pub base_url: Option<String>,
     #[serde(default)]
     pub api_key_env: Option<String>,
@@ -274,6 +276,17 @@ pub fn build_openai_compatible_chat_request(
     });
     if let Some(max_output_tokens) = config.max_output_tokens {
         body["max_tokens"] = json!(max_output_tokens);
+    }
+    if let Some(reasoning_effort) = config
+        .reasoning_effort
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        body["reasoning_effort"] = json!(reasoning_effort);
+    }
+    if let Some(reasoning_budget_tokens) = config.reasoning_budget_tokens {
+        body["reasoning_budget_tokens"] = json!(reasoning_budget_tokens);
     }
     if let Some(response_format) = response_format {
         body["response_format"] = response_format;
@@ -825,6 +838,19 @@ mod tests {
         assert_eq!(request.body["model"], "test-model");
         assert_eq!(request.body["messages"][0]["content"], "parse this");
         assert_eq!(request.body["response_format"]["type"], "json_object");
+    }
+
+    #[test]
+    fn openai_compatible_request_forwards_reasoning_controls() {
+        std::env::set_var("KG_DOC_PARSER_TEST_API_KEY", "secret");
+        let mut config = config();
+        config.reasoning_effort = Some("low".to_string());
+        config.reasoning_budget_tokens = Some(512);
+
+        let request = build_openai_compatible_chat_request(&config, &messages(), None).unwrap();
+
+        assert_eq!(request.body["reasoning_effort"], "low");
+        assert_eq!(request.body["reasoning_budget_tokens"], 512);
     }
 
     #[test]

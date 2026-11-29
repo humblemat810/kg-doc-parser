@@ -37,7 +37,8 @@ langchain-google-vertexai = { version = "^3.2.4", optional = true }
 pydantic-extension = "^0.0.8"
 rapidfuzz = "^3.14.3"
 mcp = "^2.2.0"
-kogwistar = "0.7.2"
+kogwistar = "0.8.0"
+chromadb = { version = "^1.0.15", optional = true }
 
 [tool.poetry.extras]
 openai = ["langchain-openai"]
@@ -45,6 +46,7 @@ azure = ["langchain-openai"]
 gemini = ["langchain-google-genai"]
 vertex = ["langchain-google-vertexai"]
 cloud = ["langchain-google-genai", "langchain-openai", "langchain-google-vertexai"]
+chroma = ["chromadb"]
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^9.0.2"

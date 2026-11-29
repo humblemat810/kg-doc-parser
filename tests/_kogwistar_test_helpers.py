@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import importlib.util
-import logging
 import sys
 from pathlib import Path
 from typing import Any
@@ -24,54 +23,6 @@ def load_kogwistar_fake_embedding_function():
     return build_embedding_function(
         EmbeddingProviderConfig(provider="fake", model="kg-doc-parser-workflow-embedding-v1", dimension=2)
     )
-
-
-class _ProgressEmbeddingFunction:
-    def __init__(self, inner, *, label: str, every: int = 10) -> None:
-        self._inner = inner
-        self._label = label
-        self._every = max(1, every)
-        self._calls = 0
-        self._logger = logging.getLogger(__name__)
-        self._bar = None
-        self._total_hint = 250
-
-    def name(self) -> str:
-        if hasattr(self._inner, "name"):
-            return self._inner.name()
-        return self._label
-
-    def _ensure_bar(self):
-        if self._bar is not None:
-            return self._bar
-        try:
-            from tqdm.auto import tqdm
-        except Exception:
-            self._bar = False
-            return self._bar
-        self._bar = tqdm(
-            total=self._total_hint,
-            desc=self._label,
-            leave=True,
-            dynamic_ncols=True,
-            mininterval=0.25,
-        )
-        return self._bar
-
-    def __call__(self, input):
-        self._calls += 1
-        bar = self._ensure_bar()
-        if bar and bar is not False:
-            if self._calls > bar.total:
-                bar.total = self._calls
-                self._total_hint = self._calls
-            bar.update(1)
-            if self._calls == 1 or self._calls % self._every == 0:
-                bar.set_postfix_str(f"batch {self._calls}")
-                self._logger.info("⏳ %s | batch %s", self._label, self._calls)
-        elif self._calls == 1 or self._calls % self._every == 0:
-            self._logger.info("⏳ %s | batch %s", self._label, self._calls)
-        return self._inner(input)
 
 
 def drain_phase1_indexes_until_idle(
@@ -154,10 +105,6 @@ def drain_phase1_indexes_with_workers_until_idle(
 def build_workflow_engine_triplet(base_dir: Path, backend_kind: str):
     import os
 
-    from kg_doc_parser.workflow_ingest.providers import (
-        EmbeddingProviderConfig,
-        build_embedding_function,
-    )
     from kg_doc_parser.workflow_ingest.service import build_default_engines
 
     if backend_kind == "in_memory":
@@ -168,26 +115,14 @@ def build_workflow_engine_triplet(base_dir: Path, backend_kind: str):
         )
         if os.getenv("KG_DOC_DISABLE_PHASE1_INDEX_JOBS") == "1":
             for eng in engines:
-                setattr(eng, "_phase1_enable_index_jobs", False)
+                eng._phase1_enable_index_jobs = False
         return engines
     if backend_kind == "chroma":
         pytest.importorskip("chromadb")
-        embedding_spec = EmbeddingProviderConfig(
-            provider="ollama",
-            model="all-minilm:l6-v2",
-            dimension=2,
-            base_url="http://127.0.0.1:11434",
-        )
-        embedding_function = build_embedding_function(embedding_spec)
-        embedding_function = _ProgressEmbeddingFunction(
-            embedding_function,
-            label=f"chroma:{embedding_spec.provider}:{embedding_spec.model}",
-            every=5,
-        )
         return build_default_engines(
             base_dir,
             backend_factory=None,
-            embedding_function=embedding_function,
+            embedding_function=load_kogwistar_fake_embedding_function(),
         )
     raise ValueError(f"unsupported workflow backend kind: {backend_kind}")
 

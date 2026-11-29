@@ -54,10 +54,10 @@ def test_ci_uses_the_released_kogwistar_package_and_pinned_pypy_source_revision(
     )
     workflow = (root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
 
-    assert declared_version == "0.7.2"
+    assert declared_version == "0.8.0"
     assert locked_package["version"] == declared_version
     assert "source" not in locked_package
-    assert "ref: v0.7.2" in workflow
+    assert "ref: v0.8.0" in workflow
 
 
 def test_cloud_adapter_extras_are_declared_without_changing_base_install() -> None:
@@ -78,3 +78,19 @@ def test_cloud_adapter_extras_are_declared_without_changing_base_install() -> No
         "langchain-openai",
         "langchain-google-vertexai",
     ]
+
+
+def test_chroma_ci_uses_locked_optional_extra() -> None:
+    root = Path(__file__).resolve().parents[1]
+    metadata = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    dependencies = metadata["tool"]["poetry"]["dependencies"]
+    extras = metadata["tool"]["poetry"]["extras"]
+    workflow = (root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    lock = tomllib.loads((root / "poetry.lock").read_text(encoding="utf-8"))
+    locked_names = {package["name"] for package in lock["package"]}
+
+    assert dependencies["chromadb"]["optional"] is True
+    assert extras["chroma"] == ["chromadb"]
+    assert "chromadb" in locked_names
+    assert 'poetry install --no-interaction --no-root --extras chroma' in workflow
+    assert 'pip install "chromadb>=' not in workflow
