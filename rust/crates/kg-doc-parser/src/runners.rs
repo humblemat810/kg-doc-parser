@@ -1077,119 +1077,147 @@ pub fn run_layerwise_recursive_workflow(
             "builder": provider.provider_name(),
         }),
     )?;
-    let prepared = prepare_document_for_llm(&raw_document)?;
-    let source_map = Value::Object(prepared.source_map.clone());
-    let root_value = layerwise_root_node(&name, &prepared.source_map);
-    let mut tree = serde_json::from_value::<SemanticNode>(root_value.clone())?;
-    let mut session = ParseSessionState {
-        collection_id: name.clone(),
-        root_node_id: tree
-            .node_id
-            .clone()
-            .ok_or_else(|| anyhow::anyhow!("layerwise root node is missing an id"))?,
-        current_depth: 0,
-        max_depth,
-        allow_review: true,
-        split_strategy: SplitStrategy::ExcerptFirst,
-        fallback_split_strategy: SplitStrategy::BoundaryFirst,
-        strategy_history: vec![SplitStrategy::ExcerptFirst],
-        strategy_switch_count: 0,
-        mode: "workflow_layered".to_string(),
-        layer_attempts: Map::new(),
-        last_review: Map::new(),
-        compat_full_tree: None,
-        metadata: Map::new(),
-    };
-    session.metadata.insert(
-        "source_map_fingerprint".to_string(),
-        json!(crate::parser_core::source_map_fingerprint(&source_map)),
-    );
-    let mut frontier = vec![LayerFrontierItem {
-        parent_node_id: session.root_node_id.clone(),
-        depth: 0,
-        order: 0,
-    }];
-    let mut visited_depth = 0;
-    while !frontier.is_empty() && visited_depth < max_depth {
-        let (context, remaining, next_session) =
-            prepare_layer_frontier(&session, &frontier, &tree, max_depth, None)?;
-        let (mut result, _attempted_session) = normalized_layer_result(
-            provider,
-            &session,
-            &context,
-            &source_map,
-            &raw_document,
-            pointer_corrector,
-        )?;
-        if result.satisfied != Some(true) {
-            let (switched_session, switched_context) = switch_split_strategy(&session, &context)?;
-            let (retry_result, _retry_session) = normalized_layer_result(
+    let mut failure_stage = "prepare_document";
+    let outcome = (|| -> Result<WorkflowCommandResult> {
+        let prepared = prepare_document_for_llm(&raw_document)?;
+        let source_map = Value::Object(prepared.source_map.clone());
+        let root_value = layerwise_root_node(&name, &prepared.source_map);
+        let mut tree = serde_json::from_value::<SemanticNode>(root_value.clone())?;
+        let mut session = ParseSessionState {
+            collection_id: name.clone(),
+            root_node_id: tree
+                .node_id
+                .clone()
+                .ok_or_else(|| anyhow::anyhow!("layerwise root node is missing an id"))?,
+            current_depth: 0,
+            max_depth,
+            allow_review: true,
+            split_strategy: SplitStrategy::ExcerptFirst,
+            fallback_split_strategy: SplitStrategy::BoundaryFirst,
+            strategy_history: vec![SplitStrategy::ExcerptFirst],
+            strategy_switch_count: 0,
+            mode: "workflow_layered".to_string(),
+            layer_attempts: Map::new(),
+            last_review: Map::new(),
+            compat_full_tree: None,
+            metadata: Map::new(),
+        };
+        session.metadata.insert(
+            "source_map_fingerprint".to_string(),
+            json!(crate::parser_core::source_map_fingerprint(&source_map)),
+        );
+        let mut frontier = vec![LayerFrontierItem {
+            parent_node_id: session.root_node_id.clone(),
+            depth: 0,
+            order: 0,
+        }];
+        let mut visited_depth = 0;
+        while !frontier.is_empty() && visited_depth < max_depth {
+            failure_stage = "prepare_layer";
+            let (context, remaining, next_session) =
+                prepare_layer_frontier(&session, &frontier, &tree, max_depth, None)?;
+            failure_stage = "parse_layer";
+            let (mut result, _attempted_session) = normalized_layer_result(
                 provider,
-                &switched_session,
-                &switched_context,
+                &session,
+                &context,
                 &source_map,
                 &raw_document,
                 pointer_corrector,
             )?;
-            anyhow::ensure!(
-                retry_result.satisfied == Some(true),
-                "fallback layer commit validation failed"
-            );
-            result = retry_result;
+            if result.satisfied != Some(true) {
+                failure_stage = "fallback_parse_layer";
+                let (switched_session, switched_context) =
+                    switch_split_strategy(&session, &context)?;
+                let (retry_result, _retry_session) = normalized_layer_result(
+                    provider,
+                    &switched_session,
+                    &switched_context,
+                    &source_map,
+                    &raw_document,
+                    pointer_corrector,
+                )?;
+                failure_stage = "validate_fallback_layer";
+                anyhow::ensure!(
+                    retry_result.satisfied == Some(true),
+                    "fallback layer commit validation failed"
+                );
+                result = retry_result;
+            }
+            failure_stage = "commit_layer";
+            tree = commit_layer_children(
+                &tree,
+                &result,
+                context.depth,
+                Some(&context.parent_node_ids),
+                Some(&source_map),
+                Some(max_depth),
+            )?;
+            frontier = enqueue_next_layer_frontier(&remaining, &context, &result, &next_session)?;
+            visited_depth = visited_depth.max(context.depth + 1);
         }
-        tree = commit_layer_children(
+        failure_stage = "serialize_graph";
+        let graph_payload = semantic_tree_to_kge_payload(
             &tree,
-            &result,
-            context.depth,
-            Some(&context.parent_node_ids),
             Some(&source_map),
-            Some(max_depth),
+            Some(&name),
+            "semantic_document_parser_v1",
         )?;
-        frontier = enqueue_next_layer_frontier(&remaining, &context, &result, &next_session)?;
-        visited_depth = visited_depth.max(context.depth + 1);
-    }
-    let graph_payload = semantic_tree_to_kge_payload(
-        &tree,
-        Some(&source_map),
-        Some(&name),
-        "semantic_document_parser_v1",
-    )?;
-    let graph_path = output_dir.join("layerwise-graph.json");
-    std::fs::write(&graph_path, serde_json::to_string_pretty(&graph_payload)?)?;
-    let summary = serde_json::json!({
-        "kind": "layerwise",
-        "builder": provider.provider_name(),
-        "recursive": true,
-        "source_path": source_path,
-        "node_count": graph_payload["nodes"].as_array().map(Vec::len).unwrap_or(0),
-        "edge_count": graph_payload["edges"].as_array().map(Vec::len).unwrap_or(0),
-        "source_count": source_map.as_object().map(Map::len).unwrap_or(0),
-        "visited_depth": visited_depth,
-        "graph_path": graph_path,
-    });
-    let summary_path = output_dir.join("layerwise-summary.json");
-    std::fs::write(&summary_path, serde_json::to_string_pretty(&summary)?)?;
-    probe_event(
-        &probe_path,
-        "workflow.file_finished",
-        serde_json::json!({
-            "workflow_kind": "layerwise",
-            "source_path": source_path,
-            "output_dir": output_dir,
+        let graph_path = output_dir.join("layerwise-graph.json");
+        failure_stage = "write_graph";
+        std::fs::write(&graph_path, serde_json::to_string_pretty(&graph_payload)?)?;
+        let summary = serde_json::json!({
+            "kind": "layerwise",
             "builder": provider.provider_name(),
-            "status": "succeeded",
-            "summary_path": summary_path,
-        }),
-    )?;
-    Ok(WorkflowCommandResult {
-        kind: "layerwise".to_string(),
-        input_path: source_path.to_path_buf(),
-        output_dir,
-        status: "succeeded".to_string(),
-        probe_path,
-        summary_path,
-        extra: summary,
-    })
+            "recursive": true,
+            "source_path": source_path,
+            "node_count": graph_payload["nodes"].as_array().map(Vec::len).unwrap_or(0),
+            "edge_count": graph_payload["edges"].as_array().map(Vec::len).unwrap_or(0),
+            "source_count": source_map.as_object().map(Map::len).unwrap_or(0),
+            "visited_depth": visited_depth,
+            "graph_path": graph_path,
+        });
+        let summary_path = output_dir.join("layerwise-summary.json");
+        failure_stage = "write_summary";
+        std::fs::write(&summary_path, serde_json::to_string_pretty(&summary)?)?;
+        failure_stage = "finish_trace";
+        probe_event(
+            &probe_path,
+            "workflow.file_finished",
+            serde_json::json!({
+                "workflow_kind": "layerwise",
+                "source_path": source_path,
+                "output_dir": output_dir,
+                "builder": provider.provider_name(),
+                "status": "succeeded",
+                "summary_path": summary_path,
+            }),
+        )?;
+        Ok(WorkflowCommandResult {
+            kind: "layerwise".to_string(),
+            input_path: source_path.to_path_buf(),
+            output_dir: output_dir.clone(),
+            status: "succeeded".to_string(),
+            probe_path: probe_path.clone(),
+            summary_path,
+            extra: summary,
+        })
+    })();
+    if outcome.is_err() {
+        let _ = probe_event(
+            &probe_path,
+            "workflow.file_failed",
+            serde_json::json!({
+                "workflow_kind": "layerwise",
+                "source_path": source_path,
+                "output_dir": output_dir,
+                "builder": provider.provider_name(),
+                "status": "failed",
+                "failure_stage": failure_stage,
+            }),
+        );
+    }
+    outcome
 }
 
 #[cfg(test)]
@@ -1475,6 +1503,49 @@ mod tests {
         assert_eq!(result.extra["node_count"], 3);
         assert_eq!(result.extra["edge_count"], 2);
         assert!(result.summary_path.exists());
+    }
+
+    #[test]
+    fn records_layerwise_provider_failure_in_workflow_trace() {
+        let temp = tempfile::tempdir().unwrap();
+        let document = temp.path().join("legacy-doc");
+        std::fs::create_dir_all(&document).unwrap();
+        std::fs::write(
+            document.join("page_1.json"),
+            serde_json::json!({
+                "pdf_page_num": 1,
+                "OCR_text_clusters": [{"text": "Alpha page"}],
+                "non_text_objects": []
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let provider =
+            |_: &CurrentLayerContext, _: &Value, _: &Value| -> Result<CurrentLayerResult> {
+                anyhow::bail!("provider response rejected")
+            };
+        let output = temp.path().join("failed-workflow");
+
+        let error = run_layerwise_recursive_workflow(
+            &document,
+            &output,
+            1,
+            &provider,
+            &default_pointer_corrector,
+        )
+        .unwrap_err();
+
+        assert!(error.to_string().contains("provider response rejected"));
+        let trace = std::fs::read_to_string(output.join("workflow-events.jsonl")).unwrap();
+        let events = trace
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0]["event"], "workflow.file_started");
+        assert_eq!(events[1]["event"], "workflow.file_failed");
+        assert_eq!(events[1]["payload"]["status"], "failed");
+        assert_eq!(events[1]["payload"]["failure_stage"], "parse_layer");
     }
 
     #[test]
