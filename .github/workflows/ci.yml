@@ -162,8 +162,7 @@ jobs:
       - name: Install Poetry and dependencies
         run: |
           python -m pip install --upgrade poetry
-          poetry install --no-interaction --no-root
-          poetry run pip install "chromadb>=1.0.15"
+          poetry install --no-interaction --no-root --extras chroma
 
       - name: Run process-recovery release gate
         run: >-
@@ -191,8 +190,7 @@ jobs:
       - name: Install Poetry, parser dependencies, and Chroma
         run: |
           python -m pip install --upgrade poetry
-          poetry install --no-interaction --no-root
-          poetry run pip install "chromadb>=1.0.15"
+          poetry install --no-interaction --no-root --extras chroma
 
       - name: Verify OCR graph publication and fresh-process recovery
         run: >-
