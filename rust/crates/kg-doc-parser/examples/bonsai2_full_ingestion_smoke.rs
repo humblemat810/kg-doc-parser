@@ -168,8 +168,13 @@ fn chosen_route(
                 .join("\n");
             let source = output.with_extension("md");
             std::fs::write(&source, text)?;
-            let result =
-                run_page_index_source_workflow(&source, output, PageIndexSourceFormat::Markdown)?;
+            let result = run_page_index_source_workflow(
+                &source,
+                output,
+                PageIndexSourceFormat::Markdown,
+                kg_doc_parser::page_index_provider::PageIndexMode::Heuristic,
+                None,
+            )?;
             Ok(json!({
                 "status": result.status,
                 "summary_path": result.summary_path,

@@ -450,6 +450,30 @@ def _seed_demo_document(server_ctx: _ServerContext, *, document_id: str, text: s
         raise RuntimeError(f"demo document seed failed: {response.text}")
 
 
+def demo_summary_payload(
+    *,
+    artifacts: DemoHarnessArtifacts,
+    config: DemoHarnessConfig,
+    proposal_mode: str,
+) -> dict[str, object]:
+    """Build the demo summary artifact shared with the Rust port."""
+
+    return {
+        "run_id": artifacts.run_id,
+        "status": artifacts.status,
+        "canonical_write_confirmed": artifacts.canonical_write_confirmed,
+        "persistence_mode": artifacts.persistence_mode,
+        "kg_authority": artifacts.kg_authority,
+        "probe_path": str(artifacts.probe_path),
+        "cache_dir": str(artifacts.cache_dir),
+        "engine_dir": str(artifacts.engine_dir),
+        "server_data_dir": str(artifacts.server_data_dir),
+        "proposal_mode": proposal_mode,
+        "parser_mode": config.parser_mode,
+        "server_mode": config.server_mode,
+    }
+
+
 def run_demo_harness(config: DemoHarnessConfig) -> DemoHarnessArtifacts:
     """Run the ingest demo and persist probe and summary artifacts."""
     output_dir = Path(config.output_dir)
@@ -547,20 +571,11 @@ def run_demo_harness(config: DemoHarnessConfig) -> DemoHarnessArtifacts:
             artifacts.canonical_write_confirmed = result.bundle.canonical_write_confirmed
             artifacts.persistence_mode = result.bundle.persistence_mode
             artifacts.kg_authority = result.bundle.kg_authority
-        summary = {
-            "run_id": artifacts.run_id,
-            "status": artifacts.status,
-            "canonical_write_confirmed": artifacts.canonical_write_confirmed,
-            "persistence_mode": artifacts.persistence_mode,
-            "kg_authority": artifacts.kg_authority,
-            "probe_path": str(artifacts.probe_path),
-            "cache_dir": str(artifacts.cache_dir),
-            "engine_dir": str(artifacts.engine_dir),
-            "server_data_dir": str(artifacts.server_data_dir),
-            "proposal_mode": effective_provider_settings.proposal_mode,
-            "parser_mode": config.parser_mode,
-            "server_mode": config.server_mode,
-        }
+        summary = demo_summary_payload(
+            artifacts=artifacts,
+            config=config,
+            proposal_mode=effective_provider_settings.proposal_mode,
+        )
         artifacts.summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
         emit_probe_event(
             probe,

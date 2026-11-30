@@ -13,7 +13,7 @@ use crate::semantic::HydratedTextPointer;
 use crate::semantic_graph_import::pointer_source_validation_error;
 use crate::source_text::source_map_entry_text;
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LayerSpanConflict {
     pub parent_node_id: String,
     pub left_child_id: String,
@@ -26,7 +26,7 @@ pub struct LayerSpanConflict {
     pub conflict_kind: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LayerCoverageGap {
     pub parent_node_id: String,
     pub source_cluster_id: String,
@@ -35,7 +35,7 @@ pub struct LayerCoverageGap {
     pub expected_text: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LayerDuplicateChildNote {
     pub parent_node_id: String,
     pub child_node_id: String,
@@ -51,7 +51,7 @@ pub struct LayerValidationDiagnostic {
     pub location: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CurrentLayerReview {
     pub updated_result: CurrentLayerResult,
     pub coverage_ok: bool,

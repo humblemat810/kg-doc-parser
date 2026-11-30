@@ -1,59 +1,92 @@
 use anyhow::{bail, Result};
-use kg_doc_parser::demo_harness::{
-    prepare_demo_artifacts, write_demo_summary, DemoHarnessConfig, DemoParserMode,
-};
+use kg_doc_parser::demo_harness::{run_demo_harness, DemoHarnessConfig, DemoParserMode};
+use kg_doc_parser::ocr_runner_factory::build_ocr_runner;
 use kg_doc_parser::page_index_contracts::PageIndexSourceFormat;
-use kg_doc_parser::page_index_pipeline::parse_page_index_document_heuristic;
+use kg_doc_parser::page_index_pipeline::parse_page_index_document;
+use kg_doc_parser::page_index_provider::{
+    build_page_index_provider, page_index_provider_config, PageIndexMode, PageIndexProvider,
+};
 use kg_doc_parser::parser::{parse_file, ParsingMode};
+use kg_doc_parser::pdf_rasterizer::{build_pdf_rasterizer, PdfRasterizerBackend};
+use kg_doc_parser::providers::{ProviderEndpointConfig, UreqProviderTransport};
 use kg_doc_parser::runners::infer_page_index_source_format;
 use kg_doc_parser::runners::run_layerwise_batch_workflow;
 use kg_doc_parser::runners::run_layerwise_source_workflow;
 use kg_doc_parser::runners::run_ocr_batch_workflow;
 use kg_doc_parser::runners::run_ocr_source_workflow;
 use kg_doc_parser::runners::run_page_index_batch_workflow;
-use kg_doc_parser::runners::{run_page_index_source_workflow, StubPdfRasterizer};
+use kg_doc_parser::runners::run_page_index_source_workflow;
 use kg_doc_parser::smoke_assets::generate_ocr_smoke_assets;
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::path::PathBuf;
 
-struct IdentityOcrRunner {
-    provider_name: String,
+fn usage() -> ! {
+    eprintln!(
+        "usage: kg-doc-parser <parse|page-index|page-index-workflow|layerwise-workflow|ocr-workflow|ocr-smoke-assets|demo-summary> [--input <path>] [--output <path>] [--output-dir <dir>] [--mode snippet|delimiter|markdown|text] [--max-depth <depth>] [--page-index-mode heuristic|fake|ollama|openai|azure|gemini|vertex|codex] [--ocr-provider <name>] [--ocr-model <name>] [--ocr-base-url <url>] [--ocr-api-key-env <name>] [--pdf-renderer poppler] [--batch]"
+    );
+    std::process::exit(2);
 }
 
-impl kg_doc_parser::runners::OcrRunner for IdentityOcrRunner {
-    fn provider_name(&self) -> &str {
-        &self.provider_name
-    }
-
-    fn configuration_fingerprint(&self) -> &str {
-        "identity-v1"
-    }
-
-    fn run_page(&self, image_path: &std::path::Path, page_number: u64) -> anyhow::Result<Value> {
-        Ok(json!({
-            "metadata": {
-                "ocr_json_version": "0.1",
-                "ocr_model_name": "identity",
-                "source_image_path": image_path,
-            },
-            "pdf_page_num": page_number,
-            "OCR_text_clusters": [{"text": ""}],
-            "non_text_objects": [],
-        }))
-    }
+struct PageIndexOverrides {
+    mode: Option<String>,
+    provider: Option<String>,
+    model: Option<String>,
+    base_url: Option<String>,
+    api_key_env: Option<String>,
 }
 
-impl Default for IdentityOcrRunner {
-    fn default() -> Self {
-        IdentityOcrRunner {
-            provider_name: "fake".to_string(),
+fn resolve_page_index_config(
+    mode: PageIndexMode,
+    overrides: &PageIndexOverrides,
+) -> Result<(ProviderEndpointConfig, Option<String>)> {
+    if mode == PageIndexMode::Heuristic {
+        return Ok((ProviderEndpointConfig::from_env("parser")?, None));
+    }
+    let mut config = page_index_provider_config(mode)?;
+    if let Some(provider) = overrides.provider.as_deref() {
+        let provider = provider.trim().to_lowercase();
+        if provider != mode.provider_name() {
+            bail!(
+                "page-index mode {} requires parser provider={:?}; got {provider:?}",
+                mode.as_str(),
+                mode.provider_name()
+            );
         }
     }
+    if let Some(model) = overrides.model.as_deref() {
+        config.model = model.to_string();
+    }
+    if let Some(base_url) = overrides.base_url.as_deref() {
+        config.base_url = Some(base_url.to_string());
+    }
+    if let Some(api_key_env) = overrides.api_key_env.as_deref() {
+        config.api_key_env = Some(api_key_env.to_string());
+    }
+    Ok((config, None))
 }
 
-fn usage() -> ! {
-    eprintln!("usage: kg-doc-parser <parse|page-index|page-index-workflow|layerwise-workflow|ocr-workflow|ocr-smoke-assets> [--input <path>] [--output <path>] [--output-dir <dir>] [--mode snippet|delimiter|markdown|text] [--max-depth <depth>] [--provider fake] [--batch]");
-    std::process::exit(2);
+struct OcrOverrides {
+    provider: Option<String>,
+    model: Option<String>,
+    base_url: Option<String>,
+    api_key_env: Option<String>,
+}
+
+fn resolve_ocr_config(overrides: &OcrOverrides) -> Result<ProviderEndpointConfig> {
+    let mut config = ProviderEndpointConfig::from_env("ocr")?;
+    if let Some(provider) = overrides.provider.as_deref() {
+        config.provider = provider.trim().to_lowercase();
+    }
+    if let Some(model) = overrides.model.as_deref() {
+        config.model = model.to_string();
+    }
+    if let Some(base_url) = overrides.base_url.as_deref() {
+        config.base_url = Some(base_url.to_string());
+    }
+    if let Some(api_key_env) = overrides.api_key_env.as_deref() {
+        config.api_key_env = Some(api_key_env.to_string());
+    }
+    Ok(config)
 }
 
 fn main() -> Result<()> {
@@ -81,7 +114,20 @@ fn main() -> Result<()> {
     let mut batch = false;
     let mut title: Option<String> = None;
     let mut text: Option<String> = None;
-    let mut provider: Option<String> = None;
+    let mut pdf_renderer = PdfRasterizerBackend::Poppler;
+    let mut ocr = OcrOverrides {
+        provider: None,
+        model: None,
+        base_url: None,
+        api_key_env: None,
+    };
+    let mut page_index = PageIndexOverrides {
+        mode: None,
+        provider: None,
+        model: None,
+        base_url: None,
+        api_key_env: None,
+    };
     let mut index = 1;
     while index < arguments.len() {
         match arguments[index].as_str() {
@@ -143,13 +189,95 @@ fn main() -> Result<()> {
                 );
                 index += 2;
             }
-            "--provider" => {
-                provider = Some(
+            "--page-index-mode" => {
+                page_index.mode = Some(
                     arguments
                         .get(index + 1)
-                        .ok_or_else(|| anyhow::anyhow!("--provider requires a value"))?
+                        .ok_or_else(|| anyhow::anyhow!("--page-index-mode requires a value"))?
                         .to_string(),
                 );
+                index += 2;
+            }
+            "--page-index-provider" => {
+                page_index.provider = Some(
+                    arguments
+                        .get(index + 1)
+                        .ok_or_else(|| anyhow::anyhow!("--page-index-provider requires a value"))?
+                        .to_string(),
+                );
+                index += 2;
+            }
+            "--page-index-model" => {
+                page_index.model = Some(
+                    arguments
+                        .get(index + 1)
+                        .ok_or_else(|| anyhow::anyhow!("--page-index-model requires a value"))?
+                        .to_string(),
+                );
+                index += 2;
+            }
+            "--page-index-base-url" => {
+                page_index.base_url = Some(
+                    arguments
+                        .get(index + 1)
+                        .ok_or_else(|| anyhow::anyhow!("--page-index-base-url requires a value"))?
+                        .to_string(),
+                );
+                index += 2;
+            }
+            "--page-index-api-key-env" => {
+                page_index.api_key_env = Some(
+                    arguments
+                        .get(index + 1)
+                        .ok_or_else(|| {
+                            anyhow::anyhow!("--page-index-api-key-env requires a value")
+                        })?
+                        .to_string(),
+                );
+                index += 2;
+            }
+            "--provider" | "--ocr-provider" => {
+                ocr.provider = Some(
+                    arguments
+                        .get(index + 1)
+                        .ok_or_else(|| anyhow::anyhow!("--ocr-provider requires a value"))?
+                        .to_string(),
+                );
+                index += 2;
+            }
+            "--ocr-model" => {
+                ocr.model = Some(
+                    arguments
+                        .get(index + 1)
+                        .ok_or_else(|| anyhow::anyhow!("--ocr-model requires a value"))?
+                        .to_string(),
+                );
+                index += 2;
+            }
+            "--ocr-base-url" => {
+                ocr.base_url = Some(
+                    arguments
+                        .get(index + 1)
+                        .ok_or_else(|| anyhow::anyhow!("--ocr-base-url requires a value"))?
+                        .to_string(),
+                );
+                index += 2;
+            }
+            "--ocr-api-key-env" => {
+                ocr.api_key_env = Some(
+                    arguments
+                        .get(index + 1)
+                        .ok_or_else(|| anyhow::anyhow!("--ocr-api-key-env requires a value"))?
+                        .to_string(),
+                );
+                index += 2;
+            }
+            "--pdf-renderer" => {
+                pdf_renderer = PdfRasterizerBackend::parse(
+                    arguments
+                        .get(index + 1)
+                        .ok_or_else(|| anyhow::anyhow!("--pdf-renderer requires a value"))?,
+                )?;
                 index += 2;
             }
             _ => bail!("unknown argument: {}", arguments[index]),
@@ -170,16 +298,16 @@ fn main() -> Result<()> {
         let Some(output_dir) = output_dir else {
             bail!("ocr-workflow requires --output-dir");
         };
-        let name = provider.as_deref().unwrap_or("fake");
-        let runner = IdentityOcrRunner {
-            provider_name: name.to_string(),
-        };
+        let config = resolve_ocr_config(&ocr)?;
+        let transport = UreqProviderTransport;
+        let runner = build_ocr_runner(&config, &transport)?;
+        let rasterizer = build_pdf_rasterizer(pdf_renderer)?;
         if batch {
             let results = run_ocr_batch_workflow(
                 std::slice::from_ref(&input),
                 output_dir.as_path(),
-                &runner,
-                Some(&StubPdfRasterizer),
+                runner.as_ref(),
+                Some(rasterizer.as_ref()),
             )?;
             let payload = serde_json::to_value(&results)?;
             println!("{}", serde_json::to_string_pretty(&payload)?);
@@ -187,8 +315,8 @@ fn main() -> Result<()> {
             let result = run_ocr_source_workflow(
                 &input,
                 output_dir.as_path(),
-                &runner,
-                Some(&StubPdfRasterizer),
+                runner.as_ref(),
+                Some(rasterizer.as_ref()),
                 &output_dir.join("workflow-events.jsonl"),
             )?;
             println!("{}", serde_json::to_string_pretty(&result.extra)?);
@@ -200,14 +328,40 @@ fn main() -> Result<()> {
         let Some(output_dir) = output_dir else {
             bail!("page-index-workflow requires --output-dir");
         };
+        let page_index_mode = match page_index.mode.as_deref() {
+            Some(value) => PageIndexMode::parse(value)?,
+            None => PageIndexMode::Heuristic,
+        };
+        let transport = UreqProviderTransport;
+        let provider: Option<Box<dyn PageIndexProvider + '_>> =
+            if page_index_mode.is_provider_mode() {
+                let (config, _) = resolve_page_index_config(page_index_mode, &page_index)?;
+                Some(build_page_index_provider(
+                    page_index_mode,
+                    &config,
+                    &transport,
+                )?)
+            } else {
+                None
+            };
         if batch {
-            let results =
-                run_page_index_batch_workflow(&[input], output_dir.as_path(), source_format)?;
+            let results = run_page_index_batch_workflow(
+                &[input],
+                output_dir.as_path(),
+                source_format,
+                page_index_mode,
+                provider.as_deref(),
+            )?;
             let payload = serde_json::to_value(&results)?;
             println!("{}", serde_json::to_string_pretty(&payload)?);
         } else {
-            let result =
-                run_page_index_source_workflow(&input, output_dir.as_path(), source_format)?;
+            let result = run_page_index_source_workflow(
+                &input,
+                output_dir.as_path(),
+                source_format,
+                page_index_mode,
+                provider.as_deref(),
+            )?;
             println!("{}", serde_json::to_string_pretty(&result.extra)?);
         }
         return Ok(());
@@ -261,13 +415,12 @@ fn main() -> Result<()> {
             "legacy_cached" => DemoParserMode::LegacyCached,
             _ => bail!("demo-summary mode must be fake_layered or legacy_cached"),
         };
-        let artifacts = prepare_demo_artifacts(&config)?;
-        write_demo_summary(&artifacts, &config, "children")?;
+        let artifacts = run_demo_harness(&config)?;
         let summary = serde_json::to_string_pretty(&artifacts.summary_path)?;
         println!("{summary}");
         return Ok(());
     }
-    let payload = if command == "page-index" {
+    let payload: Value = if command == "page-index" {
         let source_format = match mode.as_str() {
             "auto" => {
                 if input
@@ -290,16 +443,22 @@ fn main() -> Result<()> {
             .file_stem()
             .and_then(|stem| stem.to_str())
             .unwrap_or("document");
-        let result =
-            parse_page_index_document_heuristic(document_id, "Document", &text, source_format)?;
-        json!({
+        let result = parse_page_index_document(
+            document_id,
+            "Document",
+            &text,
+            source_format,
+            PageIndexMode::Heuristic,
+            None,
+        )?;
+        serde_json::json!({
             "semantic_tree": result.semantic_tree,
             "diagnostics": result.diagnostics,
         })
     } else {
         let parsing_mode = ParsingMode::parse(&mode)?;
         let result = parse_file(&input, parsing_mode, max_depth)?;
-        json!({
+        serde_json::json!({
             "document_tree": result.document_tree,
             "source_map": result.source_map,
         })

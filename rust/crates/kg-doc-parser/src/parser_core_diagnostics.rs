@@ -1,11 +1,11 @@
 use anyhow::Result;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::parser_core::LayerChildCandidate;
 use crate::semantic::HydratedTextPointer;
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LayerStructuralIssue {
     pub issue_kind: String,
     pub parent_node_id: String,

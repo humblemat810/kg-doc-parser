@@ -17,10 +17,11 @@ sha1.workspace = true
 rusqlite = { version = "0.42.0", features = ["bundled"] }
 ureq = { version = "3.5.2", default-features = false, features = ["rustls", "json"] }
 png = "0.18.1"
-kogwistar-api = { git = "https://github.com/humblemat810/kogwistar.git", tag = "v0.8.1", optional = true }
-kogwistar-runtime = { git = "https://github.com/humblemat810/kogwistar.git", tag = "v0.8.1", optional = true }
-tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"], optional = true }
-axum = { version = "0.8", optional = true }
+kogwistar-api = { git = "https://github.com/humblemat810/kogwistar.git", tag = "v0.8.2" }
+kogwistar-runtime = { git = "https://github.com/humblemat810/kogwistar.git", tag = "v0.8.2" }
+kogwistar-store-chroma = { git = "https://github.com/humblemat810/kogwistar.git", tag = "v0.8.2" }
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }
+axum = { version = "0.8" }
 
 [lib]
 name = "kg_doc_parser"
@@ -33,9 +34,10 @@ path = "src/bin/cli.rs"
 tempfile = "3.23"
 
 [features]
-runtime-smoke = ["dep:kogwistar-api", "dep:kogwistar-runtime", "dep:tokio", "dep:axum"]
+runtime-smoke = []
 
 [[bin]]
 name = "kg-doc-parser-runtime-smoke-server"
 path = "src/bin/runtime_smoke_server.rs"
 required-features = ["runtime-smoke"]
+

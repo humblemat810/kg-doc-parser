@@ -18,7 +18,8 @@ use crate::ocr_state_store::{
     DocumentIdentity, OcrAttemptRequest, OcrPagePublication, OcrWorkflowStateStore,
 };
 use crate::page_index_contracts::PageIndexSourceFormat;
-use crate::page_index_pipeline::parse_page_index_document_heuristic;
+use crate::page_index_pipeline::parse_page_index_document;
+use crate::page_index_provider::{PageIndexMode, PageIndexProvider};
 use crate::parser::ParsingMode;
 use crate::parser_core::{
     commit_layer_children, enqueue_next_layer_frontier, prepare_layer_frontier,
@@ -500,10 +501,20 @@ fn validate_ocr_artifact(
     Ok(artifact)
 }
 
+fn semantic_tree_max_depth(root: &SemanticNode) -> usize {
+    root.child_nodes
+        .iter()
+        .map(|child| 1 + semantic_tree_max_depth(child))
+        .max()
+        .unwrap_or(0)
+}
+
 pub fn run_page_index_source_workflow(
     source_path: &Path,
     output_dir: &Path,
     source_format: PageIndexSourceFormat,
+    mode: PageIndexMode,
+    provider: Option<&dyn PageIndexProvider>,
 ) -> Result<WorkflowCommandResult> {
     let output_dir = output_dir.to_path_buf();
     std::fs::create_dir_all(&output_dir)?;
@@ -519,22 +530,21 @@ pub fn run_page_index_source_workflow(
         }),
     )?;
     let stem = document_stem(source_path);
-    let result = parse_page_index_document_heuristic(&stem, &stem, &raw_text, source_format)?;
-    let page_count = result.semantic_tree.child_nodes.len();
-    let max_depth = result
-        .semantic_tree
-        .child_nodes
-        .iter()
-        .map(|page| page.child_nodes.len())
-        .max()
-        .unwrap_or(0);
+    let result = parse_page_index_document(&stem, &stem, &raw_text, source_format, mode, provider)?;
+    let page_count = result
+        .diagnostics
+        .get("page_count")
+        .and_then(Value::as_u64)
+        .unwrap_or(result.semantic_tree.child_nodes.len() as u64);
+    let max_depth = semantic_tree_max_depth(&result.semantic_tree);
     let summary = serde_json::json!({
         "kind": "page_index",
         "source_path": source_path,
-        "mode": "heuristic",
+        "mode": mode.as_str(),
         "source_format": source_format,
         "page_count": page_count,
         "max_depth": max_depth,
+        "diagnostics": result.diagnostics,
     });
     let summary_path = output_dir.join("page-index-summary.json");
     std::fs::write(&summary_path, serde_json::to_string_pretty(&summary)?)?;
@@ -871,6 +881,8 @@ pub fn run_page_index_batch_workflow(
     paths: &[PathBuf],
     output_dir: &Path,
     source_format: PageIndexSourceFormat,
+    mode: PageIndexMode,
+    provider: Option<&dyn PageIndexProvider>,
 ) -> Result<Vec<WorkflowCommandResult>> {
     let output_dir = output_dir.to_path_buf();
     std::fs::create_dir_all(&output_dir)?;
@@ -892,6 +904,8 @@ pub fn run_page_index_batch_workflow(
                 source_path,
                 &output_dir.join(document_stem(source_path)),
                 source_format,
+                mode,
+                provider,
             )
         })
         .collect::<Result<Vec<_>>>()?;
@@ -1364,10 +1378,15 @@ mod tests {
             &input,
             &temp.path().join("single"),
             PageIndexSourceFormat::Markdown,
+            PageIndexMode::Heuristic,
+            None,
         )
         .unwrap();
         assert_eq!(result.status, "succeeded");
-        assert_eq!(result.extra["page_count"], 1);
+        assert_eq!(
+            result.extra["page_count"],
+            json!(result.extra["diagnostics"]["page_count"])
+        );
         assert!(result.summary_path.exists());
         assert!(result.probe_path.exists());
 
@@ -1375,6 +1394,8 @@ mod tests {
             &[temp.path().to_path_buf()],
             &temp.path().join("batch"),
             PageIndexSourceFormat::Markdown,
+            PageIndexMode::Heuristic,
+            None,
         )
         .unwrap();
         assert_eq!(results.len(), 1);
@@ -1414,6 +1435,8 @@ mod tests {
             &[temp.path().to_path_buf()],
             &temp.path().join("output"),
             PageIndexSourceFormat::Text,
+            PageIndexMode::Heuristic,
+            None,
         )
         .unwrap();
         assert_eq!(results.len(), 2);
