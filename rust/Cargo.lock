@@ -871,6 +871,7 @@ dependencies = [
  "base64 0.22.1",
  "kogwistar-api",
  "kogwistar-runtime",
+ "kogwistar-store-chroma",
  "png",
  "regex",
  "rusqlite",

@@ -14,6 +14,7 @@ use crate::runtime::{
     WorkflowIngestInput,
 };
 use crate::semantic::{HydratedTextPointer, SemanticNode};
+use kogwistar_store_chroma::ChromaStoreConfig;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -46,6 +47,7 @@ pub struct DemoHarnessConfig {
     pub probe_filename: String,
     pub summary_filename: String,
     pub cache_dirname: String,
+    pub chroma: Option<ChromaStoreConfig>,
 }
 
 impl Default for DemoHarnessConfig {
@@ -63,6 +65,7 @@ impl Default for DemoHarnessConfig {
             probe_filename: "probe-events.jsonl".to_string(),
             summary_filename: "demo-summary.json".to_string(),
             cache_dirname: "llm-cache".to_string(),
+            chroma: None,
         }
     }
 }
@@ -453,6 +456,18 @@ pub fn run_demo_harness(config: &DemoHarnessConfig) -> Result<DemoHarnessArtifac
             .and_then(Value::as_str)
             .map(str::to_string);
     }
+    if let Some(chroma) = &config.chroma {
+        append_demo_probe_event(
+            &artifacts.probe_path,
+            "demo.chroma_configured",
+            json!({
+                "collection": chroma.collection,
+                "endpoint": chroma.endpoint,
+                "metric": format!("{:?}", chroma.metric),
+            }),
+        )?;
+        artifacts.persistence_mode = Some("chroma".to_string());
+    }
     artifacts.kg_authority = Some("kg-doc-parser-rust-runtime".to_string());
     append_demo_probe_event(
         &artifacts.probe_path,
@@ -572,5 +587,22 @@ mod tests {
                 .unwrap();
         assert_eq!(summary["status"], "succeeded");
         assert_eq!(summary["canonical_write_confirmed"], true);
+    }
+    #[test]
+    fn runs_demo_with_chroma_config_records_persistence_mode() {
+        let temp = tempfile::tempdir().unwrap();
+        let config = DemoHarnessConfig {
+            output_dir: temp.path().join("demo"),
+            chroma: Some(ChromaStoreConfig::default()),
+            ..Default::default()
+        };
+        let artifacts = run_demo_harness(&config).unwrap();
+        assert_eq!(artifacts.persistence_mode.as_deref(), Some("chroma"));
+        let probe = std::fs::read_to_string(&artifacts.probe_path).unwrap();
+        assert!(probe.contains("demo.chroma_configured"));
+        let summary: Value =
+            serde_json::from_str(&std::fs::read_to_string(&artifacts.summary_path).unwrap())
+                .unwrap();
+        assert_eq!(summary["persistence_mode"], "chroma");
     }
 }

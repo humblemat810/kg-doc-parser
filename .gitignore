@@ -53,3 +53,12 @@ doc/ocr_grouping/
 experiments/
 
 target
+# Local command/scratch output artifacts (do not commit)
+*.out.txt
+rust/*.txt
+pytest_out.txt
+rust/clippy_out.txt
+rust/test_out.txt
+
+# Chroma / external service scratch
+.chroma*/

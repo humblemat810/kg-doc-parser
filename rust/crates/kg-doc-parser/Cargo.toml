@@ -19,6 +19,7 @@ ureq = { version = "3.5.2", default-features = false, features = ["rustls", "jso
 png = "0.18.1"
 kogwistar-api = { git = "https://github.com/humblemat810/kogwistar.git", tag = "v0.8.2" }
 kogwistar-runtime = { git = "https://github.com/humblemat810/kogwistar.git", tag = "v0.8.2" }
+kogwistar-store-chroma = { git = "https://github.com/humblemat810/kogwistar.git", tag = "v0.8.2" }
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }
 axum = { version = "0.8" }
 
@@ -39,3 +40,4 @@ runtime-smoke = []
 name = "kg-doc-parser-runtime-smoke-server"
 path = "src/bin/runtime_smoke_server.rs"
 required-features = ["runtime-smoke"]
+
