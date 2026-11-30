@@ -201,10 +201,10 @@ pub fn parse_page_index_document(
         Some(json!({"parse_strategy": "page_index"})),
     )
     .with_stable_id(None);
-    let semantic_tree = SemanticNode {
+    let semantic_tree = crate::page_index_tree::normalize_page_index_unary_nodes(&SemanticNode {
         child_nodes: page_nodes,
         ..root
-    };
+    })?;
     let diagnostics = json!({
         "assignment_mode": mode.as_str(),
         "final_outcome": "first_pass_success",
@@ -263,11 +263,14 @@ mod tests {
         )
         .unwrap();
         assert_eq!(result.semantic_tree.node_type, "DOCUMENT_ROOT");
-        assert_eq!(result.semantic_tree.child_nodes.len(), 1);
-        assert_eq!(result.semantic_tree.child_nodes[0].node_type, "PAGE");
+        // The Python port normalizes the unary PAGE wrapper, so the document
+        // root owns the heading text leaf and the paragraph directly.
+        assert_eq!(result.semantic_tree.child_nodes.len(), 2);
         assert_eq!(
-            result.semantic_tree.child_nodes[0].child_nodes[0].node_type,
-            "HEADING"
+            result.semantic_tree.child_nodes[0].node_type,
+            "HEADING_TEXT"
         );
+        assert_eq!(result.semantic_tree.child_nodes[0].title, "Section One");
+        assert_eq!(result.semantic_tree.child_nodes[1].node_type, "PARAGRAPH");
     }
 }

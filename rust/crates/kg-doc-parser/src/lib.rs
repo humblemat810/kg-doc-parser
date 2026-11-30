@@ -29,6 +29,7 @@ pub mod pdf_rasterizer;
 pub mod pointer_matching;
 pub mod providers;
 pub mod runners;
+pub mod runtime;
 pub mod semantic;
 pub mod semantic_graph_import;
 pub mod semantic_indexing;

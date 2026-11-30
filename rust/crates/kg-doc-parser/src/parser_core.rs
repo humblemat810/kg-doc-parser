@@ -125,26 +125,26 @@ pub struct CurrentLayerResult {
     pub validation_diagnostics: Vec<Value>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SourceCollection {
     pub collection_id: String,
     pub title: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SourceUnit {
     pub unit_id: Option<String>,
     pub cluster_number: Option<u64>,
     pub text: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SourcePage {
     pub page_number: u64,
     pub units: Vec<SourceUnit>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SourceCollectionWithPages {
     pub collection_id: String,
     pub title: String,

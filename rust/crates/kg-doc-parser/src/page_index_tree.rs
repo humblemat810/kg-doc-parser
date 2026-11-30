@@ -203,6 +203,177 @@ pub fn materialize_block_tree(
     )
 }
 
+/// Deterministic page-index identifier.
+///
+/// The Python port uses the shared Kogwistar uuid5 stable id. The Rust port
+/// uses the same opaque, deterministic digest convention as the rest of the
+/// Rust semantic-node identifiers.
+pub fn page_index_stable_id(kind: &str, parts: &[String]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut digest = Sha256::new();
+    digest.update(kind.as_bytes());
+    for part in parts {
+        digest.update([0x1f]);
+        digest.update(part.as_bytes());
+    }
+    digest
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// Stable textual part of a page-index identifier input.
+pub fn stable_part_text(value: &str) -> String {
+    value.to_string()
+}
+
+/// Stable JSON part of a page-index identifier input.
+pub fn stable_part_json(value: &Value) -> String {
+    serde_json::to_string(value).unwrap_or_default()
+}
+
+/// Rebase every descendant after removing a structural wrapper.
+///
+/// Mirrors rebase_page_index_subtree in
+/// kg_doc_parser/workflow_ingest/page_index_tree.py.
+pub fn rebase_page_index_subtree(
+    children: Vec<SemanticNode>,
+    parent_id: Option<&str>,
+    level_from_root: u64,
+) -> Vec<SemanticNode> {
+    fn walk(
+        children: Vec<SemanticNode>,
+        parent_id: Option<String>,
+        level: u64,
+    ) -> Vec<SemanticNode> {
+        children
+            .into_iter()
+            .map(|child| {
+                let node_id = child.node_id.clone();
+                let child_level = level + 1;
+                let child_nodes = walk(child.child_nodes.clone(), node_id, child_level);
+                let mut rebased = child.clone();
+                rebased.parent_id = parent_id.clone();
+                rebased.level_from_root = level;
+                rebased.child_nodes = child_nodes;
+                rebased
+            })
+            .collect()
+    }
+    walk(children, parent_id.map(str::to_string), level_from_root)
+}
+
+/// Normalize unary PageIndex shapes without discarding source ownership.
+///
+/// Mirrors normalize_page_index_unary_nodes in
+/// kg_doc_parser/workflow_ingest/page_index_tree.py.
+pub fn normalize_page_index_unary_nodes(node: &SemanticNode) -> anyhow::Result<SemanticNode> {
+    fn walk(node: &SemanticNode) -> anyhow::Result<SemanticNode> {
+        let normalized_children = node
+            .child_nodes
+            .iter()
+            .map(walk)
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        let mut current = node.clone();
+        current.child_nodes = normalized_children;
+        if current.child_nodes.len() != 1 {
+            return Ok(current);
+        }
+        let child = current.child_nodes[0].clone();
+        let role = current
+            .metadata
+            .get("page_index_role")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let child_role = child
+            .metadata
+            .get("page_index_role")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let is_document_wrapper = current.node_type == "DOCUMENT_ROOT" || role == "DOCUMENT_ROOT";
+        let is_section_wrapper =
+            current.node_type == "PAGE" || role == "page" || role == "heading_container";
+        let owns_content = !(is_document_wrapper || current.node_type == "PAGE" || role == "page");
+        let child_owns_content = !child.total_content_pointers.is_empty()
+            && !(child.node_type == "DOCUMENT_ROOT"
+                || child.node_type == "PAGE"
+                || child_role == "page");
+        if (is_document_wrapper || is_section_wrapper)
+            && (!owns_content || current.total_content_pointers.is_empty())
+            && !child_owns_content
+            && child.child_nodes.len() >= 2
+        {
+            current.child_nodes = rebase_page_index_subtree(
+                child.child_nodes.clone(),
+                current.node_id.as_deref(),
+                current.level_from_root + 1,
+            );
+            return Ok(current);
+        }
+        if owns_content && !current.total_content_pointers.is_empty() {
+            let owned_content_id = page_index_stable_id(
+                "workflow_ingest.page_index.owned_content",
+                &[stable_part_text(
+                    current.node_id.as_deref().unwrap_or_default(),
+                )],
+            );
+            let own_content = SemanticNode {
+                node_id: Some(owned_content_id),
+                parent_id: current.node_id.clone(),
+                node_type: if current.node_type == "HEADING" {
+                    "HEADING_TEXT".to_string()
+                } else {
+                    current.node_type.clone()
+                },
+                title: current.title.clone(),
+                summary: current.summary.clone(),
+                total_content_pointers: current.total_content_pointers.clone(),
+                aggregate_content_pointers: Vec::new(),
+                child_nodes: Vec::new(),
+                level_from_root: current.level_from_root + 1,
+                metadata: json!({"page_index_role": "owned_content"}),
+            };
+            current.total_content_pointers = Vec::new();
+            current.child_nodes = vec![own_content, child];
+            return Ok(current);
+        }
+        if !child.child_nodes.is_empty() {
+            anyhow::bail!(
+                "cannot losslessly normalize unary PageIndex subtree at {:?}",
+                current.node_id
+            );
+        }
+        let mut metadata = current.metadata.as_object().cloned().unwrap_or_default();
+        metadata.insert("atomic_retained".to_string(), json!(true));
+        metadata.insert("unary_normalization".to_string(), json!("atomic_retained"));
+        let total_pointers = if !child.total_content_pointers.is_empty() {
+            child.total_content_pointers.clone()
+        } else if !current.total_content_pointers.is_empty() {
+            current.total_content_pointers.clone()
+        } else if !current.aggregate_content_pointers.is_empty() {
+            current.aggregate_content_pointers.clone()
+        } else {
+            child.aggregate_content_pointers.clone()
+        };
+        metadata.insert(
+            "atomic_retained_child".to_string(),
+            json!({
+                "node_id": child.node_id,
+                "title": child.title,
+                "node_type": child.node_type,
+            }),
+        );
+        current.total_content_pointers = total_pointers;
+        current.child_nodes = Vec::new();
+        current.metadata = Value::Object(metadata);
+        Ok(current)
+    }
+    walk(node)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

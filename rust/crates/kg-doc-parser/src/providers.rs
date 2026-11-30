@@ -19,6 +19,17 @@ pub enum ParseStrategy {
     PageIndex,
 }
 
+impl ParseStrategy {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::LayerExcerpt => "layer_excerpt",
+            Self::LayerBoundary => "layer_boundary",
+            Self::PageIndex => "page_index",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PdfTextMode {

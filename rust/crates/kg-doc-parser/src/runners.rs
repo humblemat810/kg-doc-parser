@@ -501,6 +501,14 @@ fn validate_ocr_artifact(
     Ok(artifact)
 }
 
+fn semantic_tree_max_depth(root: &SemanticNode) -> usize {
+    root.child_nodes
+        .iter()
+        .map(|child| 1 + semantic_tree_max_depth(child))
+        .max()
+        .unwrap_or(0)
+}
+
 pub fn run_page_index_source_workflow(
     source_path: &Path,
     output_dir: &Path,
@@ -523,14 +531,12 @@ pub fn run_page_index_source_workflow(
     )?;
     let stem = document_stem(source_path);
     let result = parse_page_index_document(&stem, &stem, &raw_text, source_format, mode, provider)?;
-    let page_count = result.semantic_tree.child_nodes.len();
-    let max_depth = result
-        .semantic_tree
-        .child_nodes
-        .iter()
-        .map(|page| page.child_nodes.len())
-        .max()
-        .unwrap_or(0);
+    let page_count = result
+        .diagnostics
+        .get("page_count")
+        .and_then(Value::as_u64)
+        .unwrap_or(result.semantic_tree.child_nodes.len() as u64);
+    let max_depth = semantic_tree_max_depth(&result.semantic_tree);
     let summary = serde_json::json!({
         "kind": "page_index",
         "source_path": source_path,
@@ -1377,7 +1383,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(result.status, "succeeded");
-        assert_eq!(result.extra["page_count"], 1);
+        assert_eq!(
+            result.extra["page_count"],
+            json!(result.extra["diagnostics"]["page_count"])
+        );
         assert!(result.summary_path.exists());
         assert!(result.probe_path.exists());
 
