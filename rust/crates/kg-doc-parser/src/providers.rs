@@ -798,6 +798,121 @@ impl WorkflowProviderSettings {
     }
 }
 
+impl ProviderEndpointConfig {
+    /// Read one role endpoint configuration from the environment.
+    ///
+    /// Mirrors WorkflowProviderSettings.from_env in
+    /// kg_doc_parser/workflow_ingest/providers.py: the role prefix selects the
+    /// variable family (KG_DOC_OCR_ or KG_DOC_PARSER_).
+    pub fn from_env(role: &str) -> Result<Self> {
+        let prefix = match role {
+            "ocr" => "KG_DOC_OCR_",
+            "parser" => "KG_DOC_PARSER_",
+            other => bail!("unknown provider role: {other}"),
+        };
+        let env = |name: &str| -> Option<String> {
+            std::env::var(format!("{prefix}{name}"))
+                .ok()
+                .map(|value| value.trim().to_string())
+                .filter(|value| !value.is_empty())
+        };
+        let parse = |name: &str, fallback: &str| -> String {
+            env(name).unwrap_or_else(|| fallback.to_string())
+        };
+        let number = |name: &str, fallback: f64| -> Result<f64> {
+            match env(name) {
+                Some(value) => value
+                    .parse::<f64>()
+                    .map_err(|error| anyhow::anyhow!("{prefix}{name} must be a number: {error}")),
+                None => Ok(fallback),
+            }
+        };
+        let integer = |name: &str, fallback: u32| -> Result<u32> {
+            match env(name) {
+                Some(value) => value
+                    .parse::<u32>()
+                    .map_err(|error| anyhow::anyhow!("{prefix}{name} must be an integer: {error}")),
+                None => Ok(fallback),
+            }
+        };
+        let mut config = Self {
+            provider: parse("PROVIDER", "gemini"),
+            model: parse("MODEL", "gemini-2.5-flash"),
+            temperature: number("TEMPERATURE", 0.1)?,
+            reasoning_effort: env("REASONING_EFFORT"),
+            reasoning_budget_tokens: None,
+            base_url: env("BASE_URL"),
+            api_key_env: env("API_KEY_ENV"),
+            api_version: env("API_VERSION"),
+            project: env("PROJECT"),
+            ocr_engine: env("ENGINE"),
+            pdf_text_mode: PdfTextMode::Disabled,
+            ocr_language: parse("LANGUAGE", "en"),
+            location: env("LOCATION"),
+            max_retries: integer("MAX_RETRIES", 2)?,
+            max_output_tokens: None,
+            ollama_num_ctx: None,
+            timeout_seconds: number("TIMEOUT_SECONDS", 120.0)?,
+            retry_backoff_seconds: number("RETRY_BACKOFF_SECONDS", 0.25)?,
+            retry_backoff_max_seconds: number("RETRY_BACKOFF_MAX_SECONDS", 5.0)?,
+            max_in_flight_calls: integer("MAX_IN_FLIGHT", 1)?,
+        };
+        if let Some(value) = env("MAX_OUTPUT_TOKENS") {
+            config.max_output_tokens = Some(value.parse::<u64>().map_err(|error| {
+                anyhow::anyhow!("{prefix}MAX_OUTPUT_TOKENS must be an integer: {error}")
+            })?);
+        }
+        if let Some(value) = env("REASONING_BUDGET_TOKENS") {
+            config.reasoning_budget_tokens = Some(value.parse::<u64>().map_err(|error| {
+                anyhow::anyhow!("{prefix}REASONING_BUDGET_TOKENS must be an integer: {error}")
+            })?);
+        }
+        if let Some(value) = env("OLLAMA_NUM_CTX") {
+            config.ollama_num_ctx = Some(value.parse::<u64>().map_err(|error| {
+                anyhow::anyhow!("{prefix}OLLAMA_NUM_CTX must be an integer: {error}")
+            })?);
+        }
+        config.validate()?;
+        Ok(config)
+    }
+}
+
+impl WorkflowProviderSettings {
+    /// Read the full provider settings from the environment.
+    pub fn from_env() -> Result<Self> {
+        let mut settings = Self {
+            ocr: ProviderEndpointConfig::from_env("ocr")?,
+            parser: ProviderEndpointConfig::from_env("parser")?,
+            ..Default::default()
+        };
+        if let Some(value) = std::env::var("KG_DOC_PARSER_PARSE_STRATEGY")
+            .ok()
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+        {
+            settings.parse_strategy = match value.as_str() {
+                "auto" => ParseStrategy::Auto,
+                "layer_excerpt" => ParseStrategy::LayerExcerpt,
+                "layer_boundary" => ParseStrategy::LayerBoundary,
+                "page_index" => ParseStrategy::PageIndex,
+                other => bail!("unsupported parse strategy: {other}"),
+            };
+        }
+        if let Some(value) = std::env::var("KG_DOC_PARSER_PARSE_STRATEGY_ORDER")
+            .ok()
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+        {
+            settings.parse_strategy_order = value
+                .split(',')
+                .map(|item| item.trim().to_string())
+                .filter(|item| !item.is_empty())
+                .collect();
+        }
+        settings.validate()?;
+        Ok(settings)
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
