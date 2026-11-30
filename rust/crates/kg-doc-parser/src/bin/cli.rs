@@ -1,7 +1,5 @@
 use anyhow::{bail, Result};
-use kg_doc_parser::demo_harness::{
-    prepare_demo_artifacts, write_demo_summary, DemoHarnessConfig, DemoParserMode,
-};
+use kg_doc_parser::demo_harness::{run_demo_harness, DemoHarnessConfig, DemoParserMode};
 use kg_doc_parser::ocr_runner_factory::build_ocr_runner;
 use kg_doc_parser::page_index_contracts::PageIndexSourceFormat;
 use kg_doc_parser::page_index_pipeline::parse_page_index_document;
@@ -417,8 +415,7 @@ fn main() -> Result<()> {
             "legacy_cached" => DemoParserMode::LegacyCached,
             _ => bail!("demo-summary mode must be fake_layered or legacy_cached"),
         };
-        let artifacts = prepare_demo_artifacts(&config)?;
-        write_demo_summary(&artifacts, &config, "children")?;
+        let artifacts = run_demo_harness(&config)?;
         let summary = serde_json::to_string_pretty(&artifacts.summary_path)?;
         println!("{summary}");
         return Ok(());

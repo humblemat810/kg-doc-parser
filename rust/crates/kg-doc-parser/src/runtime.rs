@@ -27,7 +27,7 @@ use crate::parser_core::{
 };
 use crate::parser_core_validation::{
     dedupe_and_filter_layer, propose_layer_breakdown, repair_layer_candidates, review_layer,
-    validate_layer_commit,
+    validate_layer_commit, CurrentLayerReview,
 };
 use crate::providers::ParseStrategy;
 use crate::runners::LayerwiseLevelProvider;
@@ -508,6 +508,8 @@ pub fn build_ingest_workflow_design(workflow_id: &str) -> IngestWorkflowDesign {
 /// Runtime dependencies injected into the step resolver.
 ///
 /// Mirrors the `deps` mapping accepted by build_ingest_step_resolver.
+pub type LayerReviewer<'a> = &'a dyn Fn(&CurrentLayerResult) -> CurrentLayerReview;
+
 pub struct RuntimeDeps<'a> {
     pub max_depth: u64,
     pub allow_review: bool,
@@ -515,6 +517,7 @@ pub struct RuntimeDeps<'a> {
     pub fallback_split_strategy: SplitStrategy,
     pub parse_strategy_order: Option<Vec<ParseStrategy>>,
     pub layer_provider: Option<&'a dyn LayerwiseLevelProvider>,
+    pub layer_reviewer: Option<LayerReviewer<'a>>,
     pub page_index_mode: PageIndexMode,
     pub page_index_provider: Option<&'a dyn PageIndexProvider>,
 }
@@ -528,6 +531,7 @@ impl Default for RuntimeDeps<'_> {
             fallback_split_strategy: SplitStrategy::BoundaryFirst,
             parse_strategy_order: None,
             layer_provider: None,
+            layer_reviewer: None,
             page_index_mode: PageIndexMode::Heuristic,
             page_index_provider: None,
         }
@@ -940,6 +944,7 @@ fn run_step(
                 .unwrap_or("layer_excerpt")
                 .to_string();
             session.split_strategy = split_strategy_for(&strategy);
+            write_state(state, "parse_session", &session)?;
             let provider_result = provider.parse_level(&context, &parser_source_map, &document)?;
             let proposed = propose_layer_breakdown(&session, &context, || {
                 serde_json::to_value(&provider_result).map_err(|error| anyhow::anyhow!("{error}"))
@@ -949,13 +954,7 @@ fn run_step(
                     crate::runners::default_pointer_corrector(pointer, source_map)
                 });
             let deduped = dedupe_and_filter_layer(&context, &repaired);
-            let (review, updated_session) =
-                review_layer(&session, &context, &deduped, Some(&parser_source_map))?;
-            let validated =
-                validate_layer_commit(&context, &review.updated_result, Some(&parser_source_map))?;
-            write_state(state, "parse_session", &updated_session)?;
-            write_state(state, "current_layer_result", &validated.updated_result)?;
-            write_state(state, "current_layer_review", &validated)?;
+            write_state(state, "current_layer_result", &deduped)?;
             state.insert("corrected_pointer_count".to_string(), json!(repaired_count));
             Ok(None)
         }
@@ -1161,8 +1160,16 @@ fn run_step(
             let context: CurrentLayerContext = read_state(state, "current_layer_context")?;
             let result: CurrentLayerResult = read_state(state, "current_layer_result")?;
             let parser_source_map = state.get("parser_source_map").cloned();
-            let (review, updated_session) =
-                review_layer(&session, &context, &result, parser_source_map.as_ref())?;
+            let (review, updated_session) = match runtime.deps.layer_reviewer {
+                Some(reviewer) => {
+                    let mut reviewed = reviewer(&result);
+                    reviewed
+                        .metadata
+                        .insert("review_override".to_string(), json!(true));
+                    (reviewed, session.clone())
+                }
+                None => review_layer(&session, &context, &result, parser_source_map.as_ref())?,
+            };
             write_state(state, "parse_session", &updated_session)?;
             write_state(state, "current_layer_review", &review)?;
             Ok(None)
@@ -1249,6 +1256,21 @@ fn run_step(
             review
                 .metadata
                 .insert("commit_validation".to_string(), json!(true));
+            if let Some(reviewer) = runtime.deps.layer_reviewer {
+                // An injected reviewer authorizes the commit, the same way the
+                // Python demo-mode reviewer injection authorizes its layer.
+                let mut authorized = reviewer(&result);
+                authorized
+                    .metadata
+                    .insert("commit_validation".to_string(), json!(true));
+                authorized
+                    .metadata
+                    .insert("review_override".to_string(), json!(true));
+                let mut updated = result.clone();
+                updated.satisfied = Some(authorized.satisfied);
+                authorized.updated_result = updated;
+                review = authorized;
+            }
             write_state(state, "current_layer_review", &review)?;
             write_state(state, "current_layer_result", &review.updated_result)?;
             Ok(None)

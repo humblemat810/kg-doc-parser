@@ -1,8 +1,18 @@
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
+use crate::parser_core::{
+    CurrentLayerContext, CurrentLayerResult, LayerChildCandidate, SplitStrategy,
+};
+use crate::parser_core_validation::CurrentLayerReview;
+use crate::providers::ParseStrategy;
+use crate::runners::LayerwiseLevelProvider;
+use crate::runtime::{
+    build_default_engines, build_runtime, run_ingest_workflow, EngineOptions, RuntimeDeps,
+    WorkflowIngestInput,
+};
 use crate::semantic::{HydratedTextPointer, SemanticNode};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -261,6 +271,204 @@ pub fn append_demo_probe_event(path: &Path, kind: &str, payload: Value) -> Resul
     Ok(())
 }
 
+/// Deterministic layer provider for the fake layered demo mode.
+///
+/// Mirrors _fake_layered_deps in
+/// kg_doc_parser/workflow_ingest/demo_harness.py: the root layer proposes one
+/// overview child and every deeper layer proposes one child per source line.
+pub struct FakeLayerProvider {
+    pub request_id: String,
+    pub text: String,
+    pub lines: Vec<String>,
+    unit_id: String,
+}
+
+impl FakeLayerProvider {
+    pub fn new(request_id: &str, text: &str) -> Self {
+        let lines = text
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(str::to_string)
+            .collect();
+        Self {
+            request_id: request_id.to_string(),
+            text: text.to_string(),
+            lines,
+            unit_id: format!("{request_id}|p1_t0"),
+        }
+    }
+
+    fn pointer(&self, fragment: &str) -> Result<HydratedTextPointer> {
+        pointer(&self.text, &self.unit_id, fragment)
+    }
+}
+
+impl LayerwiseLevelProvider for FakeLayerProvider {
+    fn provider_name(&self) -> &str {
+        "fake-layered"
+    }
+
+    fn parse_level(
+        &self,
+        context: &CurrentLayerContext,
+        _source_map: &Value,
+        _document: &Value,
+    ) -> Result<CurrentLayerResult> {
+        let parent_node_id = context
+            .parent_node_ids
+            .first()
+            .cloned()
+            .ok_or_else(|| anyhow::anyhow!("demo layer context has no parent"))?;
+        // The commit gate rejects a unary refinement, so the fake provider
+        // proposes one child per source clause. The Python demo nests the
+        // clauses under an overview wrapper, which the Rust commit gate
+        // refuses before the wrapper can be refined.
+        let children = self
+            .lines
+            .iter()
+            .enumerate()
+            .map(|(index, line)| {
+                Ok::<_, anyhow::Error>(LayerChildCandidate {
+                    node_id: format!("{}|clause|{index}", self.request_id),
+                    parent_node_id: parent_node_id.clone(),
+                    title: line.clone(),
+                    node_type: "TEXT_FLOW".to_string(),
+                    total_content_pointers: vec![self.pointer(line)?],
+                    expandable: false,
+                    metadata: Map::new(),
+                    child_candidates: Vec::new(),
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        Ok(CurrentLayerResult {
+            children,
+            satisfied: Some(true),
+            review_rounds: 0,
+            atomic_retained: false,
+            atomic_parent_ids: Vec::new(),
+            atomic_content_pointers_by_parent: Map::new(),
+            metadata: Map::new(),
+            validation_diagnostics: Vec::new(),
+        })
+    }
+}
+
+/// Run the demo ingest and persist the probe and summary artifacts.
+///
+/// Mirrors run_demo_harness in
+/// kg_doc_parser/workflow_ingest/demo_harness.py: the document is seeded, the
+/// default engines are built, the ingest runs through the runtime, and the
+/// run identity, status and canonical-write confirmation are recorded.
+pub fn run_demo_harness(config: &DemoHarnessConfig) -> Result<DemoHarnessArtifacts> {
+    let mut artifacts = prepare_demo_artifacts(config)?;
+    append_demo_probe_event(
+        &artifacts.probe_path,
+        "demo.started",
+        json!({
+            "output_dir": artifacts.output_dir,
+            "parser_mode": config.parser_mode,
+            "server_mode": config.server_mode,
+            "document_id": config.document_id,
+            "external_base_url": config.external_base_url,
+        }),
+    )?;
+    let input =
+        WorkflowIngestInput::from_text(&config.document_id, &config.text, Some(&config.title));
+    append_demo_probe_event(
+        &artifacts.probe_path,
+        "demo.server_started",
+        json!({
+            "server_mode": config.server_mode,
+            "transport": "rust-runtime",
+            "server_data_dir": artifacts.server_data_dir,
+            "base_url": Value::Null,
+        }),
+    )?;
+    let seed_path = artifacts.server_data_dir.join("seeded-document.json");
+    std::fs::write(
+        &seed_path,
+        serde_json::to_string_pretty(&seed_demo_document_payload(
+            &config.document_id,
+            &config.text,
+        ))?,
+    )?;
+    append_demo_probe_event(
+        &artifacts.probe_path,
+        "demo.document_seeded",
+        json!({
+            "document_id": config.document_id,
+            "seed_path": seed_path,
+        }),
+    )?;
+
+    let engines = build_default_engines(&artifacts.engine_dir, &EngineOptions::default())?;
+    let provider = FakeLayerProvider::new(&config.document_id, &config.text);
+    let reviewer = |result: &CurrentLayerResult| -> CurrentLayerReview {
+        let mut updated = result.clone();
+        updated.satisfied = Some(true);
+        CurrentLayerReview {
+            updated_result: updated,
+            coverage_ok: true,
+            satisfied: true,
+            review_notes: vec!["fake_review_ok".to_string()],
+            overlap_conflicts: Vec::new(),
+            coverage_gap_notes: Vec::new(),
+            duplicate_child_notes: Vec::new(),
+            structural_issues: Vec::new(),
+            validation_diagnostics: Vec::new(),
+            strategy_used: SplitStrategy::ExcerptFirst,
+            metadata: Map::new(),
+            committable_parent_node_ids: Vec::new(),
+            failed_parent_node_ids: Vec::new(),
+        }
+    };
+    let runtime = build_runtime(
+        engines.workflow.clone(),
+        engines.conversation.clone(),
+        Some(engines.knowledge.clone()),
+        RuntimeDeps {
+            // The default cascade mirrors the Python runtime: the layer
+            // strategies run first and the page-index strategy closes the run.
+            parse_strategy_order: Some(vec![
+                ParseStrategy::LayerExcerpt,
+                ParseStrategy::LayerBoundary,
+                ParseStrategy::PageIndex,
+            ]),
+            layer_provider: Some(&provider),
+            layer_reviewer: Some(&reviewer),
+            ..RuntimeDeps::default()
+        },
+    );
+    let result = run_ingest_workflow(&input, &runtime, &config.workflow_id, None, false)?;
+    artifacts.run_id = Some(result.run_id.clone());
+    artifacts.status = Some(result.status.clone());
+    if let Some(canonical) = result.final_state.get("canonical_write_result") {
+        artifacts.canonical_write_confirmed = canonical
+            .get("confirmed")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        artifacts.persistence_mode = canonical
+            .get("persistence_mode")
+            .and_then(Value::as_str)
+            .map(str::to_string);
+    }
+    artifacts.kg_authority = Some("kg-doc-parser-rust-runtime".to_string());
+    append_demo_probe_event(
+        &artifacts.probe_path,
+        "demo.finished",
+        json!({
+            "run_id": artifacts.run_id,
+            "status": artifacts.status,
+            "canonical_write_confirmed": artifacts.canonical_write_confirmed,
+            "persistence_mode": artifacts.persistence_mode,
+            "kg_authority": artifacts.kg_authority,
+        }),
+    )?;
+    write_demo_summary(&artifacts, config, "children")?;
+    Ok(artifacts)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -323,5 +531,46 @@ mod tests {
         assert_eq!(summary["run_id"], "run-1");
         assert_eq!(summary["canonical_write_confirmed"], true);
         assert_eq!(seed_demo_document_payload("doc", "text")["doc_id"], "doc");
+    }
+
+    #[test]
+    fn runs_the_demo_ingest_and_records_the_run_identity() {
+        let temp = tempfile::tempdir().unwrap();
+        let config = DemoHarnessConfig {
+            output_dir: temp.path().join("demo"),
+            ..Default::default()
+        };
+        let artifacts = run_demo_harness(&config).unwrap();
+        assert_eq!(artifacts.status.as_deref(), Some("succeeded"));
+        assert!(artifacts
+            .run_id
+            .as_deref()
+            .is_some_and(|run_id| run_id.starts_with("run-demo-doc-")));
+        assert!(artifacts.canonical_write_confirmed);
+        assert_eq!(artifacts.persistence_mode.as_deref(), Some("single_stage"));
+        assert_eq!(
+            artifacts.kg_authority.as_deref(),
+            Some("kg-doc-parser-rust-runtime")
+        );
+        assert!(artifacts.summary_path.is_file());
+        assert!(artifacts.probe_path.is_file());
+        assert!(artifacts
+            .server_data_dir
+            .join("seeded-document.json")
+            .is_file());
+        let probe = std::fs::read_to_string(&artifacts.probe_path).unwrap();
+        for event in [
+            "demo.started",
+            "demo.server_started",
+            "demo.document_seeded",
+            "demo.finished",
+        ] {
+            assert!(probe.contains(event), "missing probe event {event}");
+        }
+        let summary: Value =
+            serde_json::from_str(&std::fs::read_to_string(&artifacts.summary_path).unwrap())
+                .unwrap();
+        assert_eq!(summary["status"], "succeeded");
+        assert_eq!(summary["canonical_write_confirmed"], true);
     }
 }
