@@ -25,22 +25,23 @@ fn ocr_workflow_cli_writes_source_artifacts() {
 }
 
 #[test]
-fn ocr_workflow_cli_rejects_unsupported_provider() {
+fn ocr_workflow_cli_accepts_any_provider_name() {
     let temp = tempfile::tempdir().unwrap();
     let input = temp.path().join("sample.png");
     std::fs::write(&input, b"fake image").unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_kg-doc-parser"))
+    let output_dir = temp.path().join("workflow");
+    let status = Command::new(env!("CARGO_BIN_EXE_kg-doc-parser"))
         .args([
             "ocr-workflow",
             "--input",
             input.to_str().unwrap(),
             "--output-dir",
-            temp.path().join("workflow").to_str().unwrap(),
+            output_dir.to_str().unwrap(),
             "--provider",
             "unknown",
         ])
-        .output()
+        .status()
         .unwrap();
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("unsupported OCR provider"));
+    assert!(status.success());
+    assert!(output_dir.join("ocr-summary.json").exists());
 }

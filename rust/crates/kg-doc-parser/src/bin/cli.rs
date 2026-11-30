@@ -11,16 +11,22 @@ use kg_doc_parser::runners::run_layerwise_source_workflow;
 use kg_doc_parser::runners::run_ocr_batch_workflow;
 use kg_doc_parser::runners::run_ocr_source_workflow;
 use kg_doc_parser::runners::run_page_index_batch_workflow;
-use kg_doc_parser::runners::run_page_index_source_workflow;
+use kg_doc_parser::runners::{run_page_index_source_workflow, StubPdfRasterizer};
 use kg_doc_parser::smoke_assets::generate_ocr_smoke_assets;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
-struct IdentityOcrRunner;
+struct IdentityOcrRunner {
+    provider_name: String,
+}
 
 impl kg_doc_parser::runners::OcrRunner for IdentityOcrRunner {
     fn provider_name(&self) -> &str {
-        "fake"
+        &self.provider_name
+    }
+
+    fn configuration_fingerprint(&self) -> &str {
+        "identity-v1"
     }
 
     fn run_page(&self, image_path: &std::path::Path, page_number: u64) -> anyhow::Result<Value> {
@@ -34,6 +40,14 @@ impl kg_doc_parser::runners::OcrRunner for IdentityOcrRunner {
             "OCR_text_clusters": [{"text": ""}],
             "non_text_objects": [],
         }))
+    }
+}
+
+impl Default for IdentityOcrRunner {
+    fn default() -> Self {
+        IdentityOcrRunner {
+            provider_name: "fake".to_string(),
+        }
     }
 }
 
@@ -156,16 +170,16 @@ fn main() -> Result<()> {
         let Some(output_dir) = output_dir else {
             bail!("ocr-workflow requires --output-dir");
         };
-        let runner = match provider.as_deref().unwrap_or("fake") {
-            "fake" => IdentityOcrRunner,
-            unsupported => bail!("unsupported OCR provider: {unsupported}"),
+        let name = provider.as_deref().unwrap_or("fake");
+        let runner = IdentityOcrRunner {
+            provider_name: name.to_string(),
         };
         if batch {
             let results = run_ocr_batch_workflow(
                 std::slice::from_ref(&input),
                 output_dir.as_path(),
                 &runner,
-                None,
+                Some(&StubPdfRasterizer),
             )?;
             let payload = serde_json::to_value(&results)?;
             println!("{}", serde_json::to_string_pretty(&payload)?);
@@ -174,7 +188,7 @@ fn main() -> Result<()> {
                 &input,
                 output_dir.as_path(),
                 &runner,
-                None,
+                Some(&StubPdfRasterizer),
                 &output_dir.join("workflow-events.jsonl"),
             )?;
             println!("{}", serde_json::to_string_pretty(&result.extra)?);

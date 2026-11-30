@@ -24,11 +24,11 @@ def test_kg_doc_parser_import_surface_is_available() -> None:
 def test_release_metadata_matches_current_parser_version() -> None:
     root = Path(__file__).resolve().parents[1]
     metadata = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
-    release_notes = (root / "doc" / "release_0.2.21.md").read_text(encoding="utf-8")
+    release_notes = (root / "doc" / "release_0.2.22.md").read_text(encoding="utf-8")
 
-    assert metadata["tool"]["poetry"]["version"] == "0.2.21"
-    assert "# KG Doc Parser 0.2.21" in release_notes
-    assert "Release tag: `v0.2.21`" in release_notes
+    assert metadata["tool"]["poetry"]["version"] == "0.2.22"
+    assert "# KG Doc Parser 0.2.22" in release_notes
+    assert "Release tag: `v0.2.22`" in release_notes
 
 
 def test_src_package_is_not_importable() -> None:
@@ -94,3 +94,4 @@ def test_chroma_ci_uses_locked_optional_extra() -> None:
     assert "chromadb" in locked_names
     assert 'poetry install --no-interaction --no-root --extras chroma' in workflow
     assert 'pip install "chromadb>=' not in workflow
+

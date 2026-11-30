@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Map;
 use serde_json::{json, Value};
@@ -297,6 +297,22 @@ pub trait PdfRasterizer {
     }
 
     fn render_pdf(&self, pdf_path: &Path, rendered_dir: &Path) -> Result<Vec<PathBuf>>;
+}
+
+pub struct StubPdfRasterizer;
+
+/// A stub PDF rasterizer for environments without a real PDF rendering backend.
+///
+/// Returning an error keeps the CLI honest about missing PDF support instead of
+/// silently dropping pages or crashing on None.
+impl PdfRasterizer for StubPdfRasterizer {
+    fn identity(&self) -> &str {
+        "stub-v1"
+    }
+
+    fn render_pdf(&self, _pdf_path: &Path, _rendered_dir: &Path) -> Result<Vec<PathBuf>> {
+        bail!("PDF OCR requires a real PDF rendering backend; StubPdfRasterizer is a placeholder")
+    }
 }
 
 pub trait LayerwiseLevelProvider {

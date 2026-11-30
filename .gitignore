@@ -51,3 +51,5 @@ lineage-*-output.txt
 doc/benchmarks/*.json
 doc/ocr_grouping/
 experiments/
+
+target
