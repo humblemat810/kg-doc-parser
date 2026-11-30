@@ -5,6 +5,7 @@ use crate::page_index_contracts::{
     BlockAssignment, CandidateBlock, PageIndexBlockSpec, PageIndexNodeType, PageIndexSourceFormat,
     PageIndexSourceRole,
 };
+use crate::page_index_provider::{provider_page_outline, PageIndexMode, PageIndexProvider};
 use crate::page_index_source_text::split_pages;
 use crate::page_index_tree::{make_semantic_node, materialize_block_tree};
 use crate::semantic::{HydratedTextPointer, SemanticNode};
@@ -135,19 +136,30 @@ pub struct PageIndexParseResult {
     pub diagnostics: Value,
 }
 
-pub fn parse_page_index_document_heuristic(
+pub fn parse_page_index_document(
     document_id: &str,
     title: &str,
     raw_text: &str,
     source_format: PageIndexSourceFormat,
+    mode: PageIndexMode,
+    provider: Option<&dyn PageIndexProvider>,
 ) -> anyhow::Result<PageIndexParseResult> {
     let pages = split_pages(raw_text);
     let mut page_nodes = Vec::new();
     let mut page_diagnostics = Vec::new();
     for (page_index, page_text) in pages.iter().enumerate() {
         let page_number = page_index as u32 + 1;
-        let (block_specs, diagnostics) =
-            heuristic_page_outline(page_text, page_number, source_format);
+        let (block_specs, diagnostics) = match mode {
+            PageIndexMode::Heuristic => {
+                heuristic_page_outline(page_text, page_number, source_format)
+            }
+            _ => {
+                let provider = provider.ok_or_else(|| {
+                    anyhow::anyhow!("page-index mode {} requires a provider", mode.as_str())
+                })?;
+                provider_page_outline(provider, page_text, page_number, source_format)
+            }
+        };
         let root_pointer = HydratedTextPointer {
             source_cluster_id: format!("{document_id}:page:{page_number}"),
             start_char: 0,
@@ -194,7 +206,7 @@ pub fn parse_page_index_document_heuristic(
         ..root
     };
     let diagnostics = json!({
-        "assignment_mode": "heuristic_deterministic",
+        "assignment_mode": mode.as_str(),
         "final_outcome": "first_pass_success",
         "page_count": page_diagnostics.len(),
         "page_diagnostics": page_diagnostics,
@@ -203,6 +215,23 @@ pub fn parse_page_index_document_heuristic(
         semantic_tree,
         diagnostics,
     })
+}
+
+/// Parse a document with the deterministic heuristic page-index mode.
+pub fn parse_page_index_document_heuristic(
+    document_id: &str,
+    title: &str,
+    raw_text: &str,
+    source_format: PageIndexSourceFormat,
+) -> anyhow::Result<PageIndexParseResult> {
+    parse_page_index_document(
+        document_id,
+        title,
+        raw_text,
+        source_format,
+        PageIndexMode::Heuristic,
+        None,
+    )
 }
 
 #[cfg(test)]
