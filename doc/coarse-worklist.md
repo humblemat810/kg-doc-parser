@@ -7,7 +7,7 @@
 | Semantic-node model | DONE | Stable ID test |
 | Text/Markdown parser | DONE | Unit tests |
 | JSON CLI seam | DONE | CLI smoke |
-| Page-index parity | PARTIAL | Provider-backed page-index path ships with retry, salvage and fallback; Azure and Codex bridge transports and a provider-backed golden fixture are still missing |
+| Page-index parity | PARTIAL | Provider-backed page-index path ships for every Python mode with retry, salvage and fallback; a provider-backed golden fixture is still missing |
 | Layerwise tree parity | DONE | Recursive provider, CUD, repair, commit-validation, dedupe and fallback tests |
 | OCR provider parity | PARTIAL | Real provider runners (chat vision + KServe) and the Poppler rasterizer ship in the CLI; provider-backed golden fixtures are still missing |
 | Workflow artifacts parity | DONE | Artifact schema suite |

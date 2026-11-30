@@ -1,4 +1,4 @@
-use anyhow::{bail, Result};
+use anyhow::{bail, ensure, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -708,6 +708,207 @@ pub fn invoke_vertex_chat(
     retry_provider_request(config, &request, transport, gemini_content)
 }
 
+/// Resolve the API version for an Azure OpenAI deployment.
+///
+/// Mirrors build_chat_model in
+/// kg_doc_parser/workflow_ingest/providers.py: the explicit setting wins,
+/// then OPENAI_API_VERSION, then AZURE_OPENAI_API_VERSION.
+pub fn resolve_azure_api_version(config: &ProviderEndpointConfig) -> Result<String> {
+    if let Some(version) = config
+        .api_version
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        return Ok(version.to_string());
+    }
+    for name in ["OPENAI_API_VERSION", "AZURE_OPENAI_API_VERSION"] {
+        if let Ok(version) = std::env::var(name) {
+            let version = version.trim();
+            if !version.is_empty() {
+                return Ok(version.to_string());
+            }
+        }
+    }
+    bail!("Azure provider requires api_version")
+}
+
+/// Wrap a JSON schema in the OpenAI json_schema response format.
+fn azure_response_format(response_format: Value) -> Value {
+    if response_format.get("type").and_then(Value::as_str) == Some("object") {
+        return json!({
+            "type": "json_schema",
+            "json_schema": {
+                "name": "structured_output",
+                "strict": true,
+                "schema": response_format,
+            }
+        });
+    }
+    response_format
+}
+
+/// Build an Azure OpenAI chat-completions request.
+///
+/// Azure addresses the deployment in the URL path and authenticates with the
+/// api-key header instead of an OpenAI bearer token.
+pub fn build_azure_chat_request(
+    config: &ProviderEndpointConfig,
+    messages: &[ProviderChatMessage],
+    response_format: Option<Value>,
+) -> Result<ProviderHttpRequest> {
+    if config.provider != "azure" {
+        bail!("Azure provider requires provider=azure");
+    }
+    let base_url = config
+        .base_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| anyhow::anyhow!("Azure provider requires base_url"))?;
+    let api_key_env = config
+        .api_key_env
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| anyhow::anyhow!("Azure provider requires api_key_env"))?;
+    let api_key = std::env::var(api_key_env).map_err(|_| {
+        anyhow::anyhow!("provider API key environment {api_key_env:?} is not configured")
+    })?;
+    let api_version = resolve_azure_api_version(config)?;
+    let deployment = config.model.trim();
+    ensure!(!deployment.is_empty(), "Azure provider requires model");
+    let mut body = json!({
+        "temperature": config.temperature,
+        "messages": messages.iter().map(|message| json!({
+            "role": message.role,
+            "content": message.content,
+        })).collect::<Vec<_>>(),
+    });
+    if let Some(max_output_tokens) = config.max_output_tokens {
+        body["max_tokens"] = json!(max_output_tokens);
+    }
+    if let Some(reasoning_effort) = config
+        .reasoning_effort
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        body["reasoning_effort"] = json!(reasoning_effort);
+    }
+    if let Some(response_format) = response_format {
+        body["response_format"] = azure_response_format(response_format);
+    }
+    let mut headers = BTreeMap::new();
+    headers.insert("Content-Type".to_string(), "application/json".to_string());
+    headers.insert("Accept".to_string(), "application/json".to_string());
+    headers.insert("api-key".to_string(), api_key);
+    Ok(ProviderHttpRequest {
+        url: format!(
+            "{}/openai/deployments/{}/chat/completions?api-version={}",
+            base_url.trim_end_matches('/'),
+            deployment,
+            api_version
+        ),
+        headers,
+        body,
+        timeout_seconds: config.timeout_seconds,
+    })
+}
+
+/// Invoke an Azure OpenAI chat-completions request.
+pub fn invoke_azure_chat(
+    config: &ProviderEndpointConfig,
+    messages: &[ProviderChatMessage],
+    response_format: Option<Value>,
+    transport: &dyn ProviderTransport,
+) -> Result<String> {
+    let request = build_azure_chat_request(config, messages, response_format)?;
+    retry_provider_request(config, &request, transport, openai_compatible_content)
+}
+
+fn openai_compatible_content(payload: &Value) -> Result<String> {
+    payload
+        .pointer("/choices/0/message/content")
+        .and_then(Value::as_str)
+        .map(ToString::to_string)
+        .ok_or_else(|| anyhow::anyhow!("provider response is missing choices[0].message.content"))
+}
+
+/// Build a Codex structured-bridge request.
+///
+/// Mirrors StructuredBridgeChatModel.complete in
+/// kogwistar/llm_tasks/providers.py: the bridge takes a model, the chat
+/// messages and a JSON schema, and answers with the structured payload.
+pub fn build_codex_bridge_request(
+    config: &ProviderEndpointConfig,
+    messages: &[ProviderChatMessage],
+    response_schema: Option<Value>,
+) -> Result<ProviderHttpRequest> {
+    if config.provider != "codex" {
+        bail!("Codex provider requires provider=codex");
+    }
+    let base_url = config
+        .base_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| anyhow::anyhow!("Codex provider requires base_url"))?;
+    let api_key_env = config
+        .api_key_env
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| anyhow::anyhow!("Codex provider requires api_key_env"))?;
+    let token = std::env::var(api_key_env).map_err(|_| {
+        anyhow::anyhow!("provider API key environment {api_key_env:?} is not configured")
+    })?;
+    let mut body = json!({
+        "model": config.model,
+        "messages": messages.iter().map(|message| json!({
+            "role": message.role,
+            "content": message.content,
+        })).collect::<Vec<_>>(),
+    });
+    if let Some(response_schema) = response_schema {
+        body["response_schema"] = response_schema;
+    }
+    let mut headers = BTreeMap::new();
+    headers.insert("Content-Type".to_string(), "application/json".to_string());
+    headers.insert("Accept".to_string(), "application/json".to_string());
+    headers.insert("Authorization".to_string(), format!("Bearer {token}"));
+    Ok(ProviderHttpRequest {
+        url: format!("{}/v1/structured", base_url.trim_end_matches('/')),
+        headers,
+        body,
+        timeout_seconds: config.timeout_seconds,
+    })
+}
+
+fn codex_bridge_content(payload: &Value) -> Result<String> {
+    if payload
+        .get("parsing_error")
+        .is_some_and(|value| !value.is_null())
+    {
+        bail!(
+            "Codex structured bridge returned a parsing error: {}",
+            serde_json::to_string(payload.get("parsing_error").unwrap_or(&Value::Null))?
+        );
+    }
+    Ok(serde_json::to_string(payload)?)
+}
+
+/// Invoke a Codex structured-bridge request.
+pub fn invoke_codex_bridge(
+    config: &ProviderEndpointConfig,
+    messages: &[ProviderChatMessage],
+    response_schema: Option<Value>,
+    transport: &dyn ProviderTransport,
+) -> Result<String> {
+    let request = build_codex_bridge_request(config, messages, response_schema)?;
+    retry_provider_request(config, &request, transport, codex_bridge_content)
+}
+
 pub fn invoke_provider_chat(
     config: &ProviderEndpointConfig,
     messages: &[ProviderChatMessage],
@@ -722,6 +923,10 @@ pub fn invoke_provider_chat(
         invoke_vertex_chat(config, messages, response_format, transport)
     } else if config.provider == "ollama" {
         invoke_ollama_chat(config, messages, transport)
+    } else if config.provider == "azure" {
+        invoke_azure_chat(config, messages, response_format, transport)
+    } else if config.provider == "codex" {
+        invoke_codex_bridge(config, messages, response_format, transport)
     } else {
         invoke_openai_compatible_chat(config, messages, response_format, transport)
     }
@@ -798,6 +1003,22 @@ impl WorkflowProviderSettings {
     }
 }
 
+/// Default API-key environment variable per provider.
+///
+/// The Python SDKs read these standard environment variables when no
+/// explicit `api_key_env` is configured, so the Rust port keeps the same
+/// default resolution order.
+pub fn default_api_key_env(provider: &str) -> Option<&'static str> {
+    match provider {
+        "bonsai" | "openai" => Some("OPENAI_API_KEY"),
+        "azure" => Some("AZURE_OPENAI_API_KEY"),
+        "gemini" => Some("GEMINI_API_KEY"),
+        "anthropic" => Some("ANTHROPIC_API_KEY"),
+        "vertex" => Some("GOOGLE_ACCESS_TOKEN"),
+        _ => None,
+    }
+}
+
 impl ProviderEndpointConfig {
     /// Read one role endpoint configuration from the environment.
     ///
@@ -857,6 +1078,15 @@ impl ProviderEndpointConfig {
             retry_backoff_max_seconds: number("RETRY_BACKOFF_MAX_SECONDS", 5.0)?,
             max_in_flight_calls: integer("MAX_IN_FLIGHT", 1)?,
         };
+        if config
+            .api_key_env
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .is_none()
+        {
+            config.api_key_env = default_api_key_env(&config.provider).map(str::to_string);
+        }
         if let Some(value) = env("MAX_OUTPUT_TOKENS") {
             config.max_output_tokens = Some(value.parse::<u64>().map_err(|error| {
                 anyhow::anyhow!("{prefix}MAX_OUTPUT_TOKENS must be an integer: {error}")

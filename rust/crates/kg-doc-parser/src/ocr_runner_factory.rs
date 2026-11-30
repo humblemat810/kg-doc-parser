@@ -17,7 +17,9 @@ use crate::bonsai_ocr::{
     build_openai_compatible_vision_request, image_mime_type, json_content, normalize_ocr_artifact,
     png_dimensions,
 };
-use crate::providers::{ProviderEndpointConfig, ProviderHttpRequest, ProviderTransport};
+use crate::providers::{
+    default_api_key_env, ProviderEndpointConfig, ProviderHttpRequest, ProviderTransport,
+};
 use crate::runners::OcrRunner;
 
 /// Chat providers whose OCR request carries the page image.
@@ -37,21 +39,6 @@ fn coordinate_guidance(path: &Path, bytes: &[u8]) -> String {
             "The source image is {width} pixels wide and {height} pixels high. Report all bounds in original-image pixel coordinates with origin at top-left; do not normalize coordinates."
         ),
         _ => "Report all bounds in original-image pixel coordinates with origin at top-left; do not normalize coordinates.".to_string(),
-    }
-}
-
-/// Default API-key environment variable per provider.
-///
-/// The Python SDKs read these standard environment variables when no
-/// explicit `api_key_env` is configured, so the Rust port keeps the same
-/// default resolution order.
-pub fn default_api_key_env(provider: &str) -> Option<&'static str> {
-    match provider {
-        "bonsai" | "openai" | "azure" => Some("OPENAI_API_KEY"),
-        "gemini" => Some("GEMINI_API_KEY"),
-        "anthropic" => Some("ANTHROPIC_API_KEY"),
-        "vertex" => Some("GOOGLE_ACCESS_TOKEN"),
-        _ => None,
     }
 }
 
@@ -601,7 +588,7 @@ mod tests {
     fn resolves_provider_default_api_key_env() {
         assert_eq!(default_api_key_env("openai"), Some("OPENAI_API_KEY"));
         assert_eq!(default_api_key_env("bonsai"), Some("OPENAI_API_KEY"));
-        assert_eq!(default_api_key_env("azure"), Some("OPENAI_API_KEY"));
+        assert_eq!(default_api_key_env("azure"), Some("AZURE_OPENAI_API_KEY"));
         assert_eq!(default_api_key_env("gemini"), Some("GEMINI_API_KEY"));
         assert_eq!(default_api_key_env("anthropic"), Some("ANTHROPIC_API_KEY"));
         assert_eq!(default_api_key_env("ollama"), None);

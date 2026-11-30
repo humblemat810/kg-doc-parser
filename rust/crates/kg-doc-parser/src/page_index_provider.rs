@@ -19,7 +19,8 @@ use crate::page_index_structure::{
     salvage_page_index_assignments, validate_page_index_block_structure,
 };
 use crate::providers::{
-    invoke_provider_chat, ProviderChatMessage, ProviderEndpointConfig, ProviderTransport,
+    default_api_key_env, invoke_provider_chat, ProviderChatMessage, ProviderEndpointConfig,
+    ProviderTransport,
 };
 
 /// Page-index parse mode.
@@ -942,20 +943,27 @@ pub fn build_page_index_provider<'a>(
         PageIndexMode::Fake => Ok(Box::new(DeterministicPageIndexProvider::default())),
         PageIndexMode::Ollama
         | PageIndexMode::OpenAI
+        | PageIndexMode::Azure
         | PageIndexMode::Gemini
-        | PageIndexMode::Vertex => {
+        | PageIndexMode::Vertex
+        | PageIndexMode::Codex => {
             let mut config = config.clone();
             config.provider = mode.provider_name().to_string();
+            if config
+                .api_key_env
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .is_none()
+            {
+                config.api_key_env = default_api_key_env(&config.provider).map(str::to_string);
+            }
             Ok(Box::new(ProviderChatPageIndexProvider {
                 config,
                 transport,
                 response_format: Some(page_index_response_format()),
             }))
         }
-        PageIndexMode::Azure | PageIndexMode::Codex => bail!(
-            "page-index mode {} requires the Azure or Codex bridge transport, which the Rust port does not implement yet",
-            mode.provider_name()
-        ),
     }
 }
 
@@ -1208,20 +1216,43 @@ mod tests {
     }
 
     #[test]
-    fn azure_and_codex_report_an_explicit_transport_boundary() {
+    fn azure_and_codex_build_provider_backed_runners() {
         let config = ProviderEndpointConfig {
             provider: "azure".to_string(),
             model: "model".to_string(),
             ..ProviderEndpointConfig::default()
         };
         let transport = crate::providers::UreqProviderTransport;
-        let error = build_page_index_provider(PageIndexMode::Azure, &config, &transport)
-            .err()
-            .expect("azure must be rejected");
-        assert!(error.to_string().contains("bridge transport"));
-        let error = build_page_index_provider(PageIndexMode::Codex, &config, &transport)
-            .err()
-            .expect("codex must be rejected");
-        assert!(error.to_string().contains("bridge transport"));
+        for mode in [PageIndexMode::Azure, PageIndexMode::Codex] {
+            let provider = build_page_index_provider(mode, &config, &transport).unwrap();
+            assert_eq!(provider.provider_name(), mode.provider_name());
+        }
+    }
+
+    #[test]
+    fn codex_requires_an_explicit_api_key_env() {
+        let config = ProviderEndpointConfig {
+            provider: "codex".to_string(),
+            model: "model".to_string(),
+            base_url: Some("http://127.0.0.1:8787".to_string()),
+            ..ProviderEndpointConfig::default()
+        };
+        let transport = crate::providers::UreqProviderTransport;
+        let provider =
+            build_page_index_provider(PageIndexMode::Codex, &config, &transport).unwrap();
+        let request = crate::providers::build_codex_bridge_request(
+            &ProviderEndpointConfig {
+                provider: "codex".to_string(),
+                model: "model".to_string(),
+                base_url: Some("http://127.0.0.1:8787".to_string()),
+                api_key_env: None,
+                ..ProviderEndpointConfig::default()
+            },
+            &[],
+            None,
+        );
+        assert!(request.is_err());
+        assert!(request.err().unwrap().to_string().contains("api_key_env"));
+        assert_eq!(provider.provider_name(), "codex");
     }
 }
