@@ -71,7 +71,7 @@ pub(crate) fn json_content(content: &str) -> Result<Value> {
         .map_err(|error| anyhow::anyhow!("Bonsai OCR response is not valid JSON: {error}"))
 }
 
-pub(crate) fn normalize_ocr_artifact(
+pub fn normalize_ocr_artifact(
     mut artifact: Value,
     page_number: u64,
     model: &str,

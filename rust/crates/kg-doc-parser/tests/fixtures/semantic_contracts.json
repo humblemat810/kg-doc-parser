@@ -1,11 +1,1505 @@
 {
+  "batch_nodes": [
+    {
+      "base_prompt_tokens": 0,
+      "expected": [
+        [
+          {
+            "id": "one"
+          },
+          {
+            "id": "two"
+          }
+        ],
+        [
+          {
+            "id": "three"
+          }
+        ]
+      ],
+      "items": [
+        {
+          "id": "one"
+        },
+        {
+          "id": "two"
+        },
+        {
+          "id": "three"
+        }
+      ],
+      "max_nodes": 2,
+      "per_node_overhead_tokens": 0
+    }
+  ],
+  "default_token_estimate": [
+    {
+      "expected": 1,
+      "text": ""
+    },
+    {
+      "expected": 1,
+      "text": "abcd"
+    },
+    {
+      "expected": 2,
+      "text": "abcde"
+    }
+  ],
+  "demo_summary_keys": {
+    "keys": [
+      "cache_dir",
+      "canonical_write_confirmed",
+      "engine_dir",
+      "kg_authority",
+      "parser_mode",
+      "persistence_mode",
+      "probe_path",
+      "proposal_mode",
+      "run_id",
+      "server_data_dir",
+      "server_mode",
+      "status"
+    ]
+  },
+  "ingest_workflow_design": {
+    "edges": [
+      {
+        "dst": "normalize_input",
+        "predicate": null,
+        "src": "start"
+      },
+      {
+        "dst": "build_source_map",
+        "predicate": null,
+        "src": "normalize_input"
+      },
+      {
+        "dst": "init_parse_session",
+        "predicate": null,
+        "src": "build_source_map"
+      },
+      {
+        "dst": "check_frontier_remaining",
+        "predicate": null,
+        "src": "init_parse_session"
+      },
+      {
+        "dst": "prepare_layer_frontier",
+        "predicate": null,
+        "src": "check_frontier_remaining"
+      },
+      {
+        "dst": "finalize_semantic_tree",
+        "predicate": null,
+        "src": "check_frontier_remaining"
+      },
+      {
+        "dst": "triage_parse_strategy",
+        "predicate": null,
+        "src": "prepare_layer_frontier"
+      },
+      {
+        "dst": "layer_excerpt_method",
+        "predicate": "parse_strategy_layer_excerpt",
+        "src": "triage_parse_strategy"
+      },
+      {
+        "dst": "layer_boundary_method",
+        "predicate": "parse_strategy_layer_boundary",
+        "src": "triage_parse_strategy"
+      },
+      {
+        "dst": "page_index_layer",
+        "predicate": "parse_strategy_page_index",
+        "src": "triage_parse_strategy"
+      },
+      {
+        "dst": "parse_failure",
+        "predicate": "strategy_selection_failed",
+        "src": "triage_parse_strategy"
+      },
+      {
+        "dst": "review_cud_proposal",
+        "predicate": "strategy_attempted",
+        "src": "layer_excerpt_method"
+      },
+      {
+        "dst": "review_cud_proposal",
+        "predicate": "strategy_attempted",
+        "src": "layer_boundary_method"
+      },
+      {
+        "dst": "apply_cud_update",
+        "predicate": null,
+        "src": "review_cud_proposal"
+      },
+      {
+        "dst": "check_layer_coverage",
+        "predicate": null,
+        "src": "apply_cud_update"
+      },
+      {
+        "dst": "check_layer_satisfaction",
+        "predicate": null,
+        "src": "check_layer_coverage"
+      },
+      {
+        "dst": "repair_layer_pointers",
+        "predicate": "layer_satisfied",
+        "src": "check_layer_satisfaction"
+      },
+      {
+        "dst": "repair_layer_pointers",
+        "predicate": "batch_has_repair_candidates",
+        "src": "check_layer_satisfaction"
+      },
+      {
+        "dst": "triage_parse_strategy",
+        "predicate": "strategy_failed_with_remaining",
+        "src": "check_layer_satisfaction"
+      },
+      {
+        "dst": "parse_failure",
+        "predicate": "all_strategies_exhausted",
+        "src": "check_layer_satisfaction"
+      },
+      {
+        "dst": "dedupe_and_filter_layer",
+        "predicate": null,
+        "src": "repair_layer_pointers"
+      },
+      {
+        "dst": "validate_layer_commit",
+        "predicate": null,
+        "src": "dedupe_and_filter_layer"
+      },
+      {
+        "dst": "commit_layer_children",
+        "predicate": "commit_candidates_valid",
+        "src": "validate_layer_commit"
+      },
+      {
+        "dst": "check_layer_satisfaction",
+        "predicate": "commit_candidates_invalid",
+        "src": "validate_layer_commit"
+      },
+      {
+        "dst": "check_children_expandable",
+        "predicate": null,
+        "src": "commit_layer_children"
+      },
+      {
+        "dst": "enqueue_next_layer_frontier",
+        "predicate": null,
+        "src": "check_children_expandable"
+      },
+      {
+        "dst": "check_frontier_remaining",
+        "predicate": null,
+        "src": "check_children_expandable"
+      },
+      {
+        "dst": "check_frontier_remaining",
+        "predicate": null,
+        "src": "enqueue_next_layer_frontier"
+      },
+      {
+        "dst": "validate_tree",
+        "predicate": null,
+        "src": "finalize_semantic_tree"
+      },
+      {
+        "dst": "review_cud_proposal",
+        "predicate": "strategy_attempted",
+        "src": "page_index_layer"
+      },
+      {
+        "dst": "export_graph",
+        "predicate": null,
+        "src": "validate_tree"
+      },
+      {
+        "dst": "persist_canonical_graph",
+        "predicate": null,
+        "src": "export_graph"
+      },
+      {
+        "dst": "end",
+        "predicate": null,
+        "src": "persist_canonical_graph"
+      }
+    ],
+    "nodes": [
+      {
+        "op": "start",
+        "start": true,
+        "suffix": "start",
+        "terminal": false
+      },
+      {
+        "op": "normalize_input",
+        "start": false,
+        "suffix": "normalize_input",
+        "terminal": false
+      },
+      {
+        "op": "build_source_map",
+        "start": false,
+        "suffix": "build_source_map",
+        "terminal": false
+      },
+      {
+        "op": "init_parse_session",
+        "start": false,
+        "suffix": "init_parse_session",
+        "terminal": false
+      },
+      {
+        "op": "check_frontier_remaining",
+        "start": false,
+        "suffix": "check_frontier_remaining",
+        "terminal": false
+      },
+      {
+        "op": "prepare_layer_frontier",
+        "start": false,
+        "suffix": "prepare_layer_frontier",
+        "terminal": false
+      },
+      {
+        "op": "triage_parse_strategy",
+        "start": false,
+        "suffix": "triage_parse_strategy",
+        "terminal": false
+      },
+      {
+        "op": "propose_layer_breakdown",
+        "start": false,
+        "suffix": "layer_excerpt_method",
+        "terminal": false
+      },
+      {
+        "op": "propose_layer_breakdown",
+        "start": false,
+        "suffix": "layer_boundary_method",
+        "terminal": false
+      },
+      {
+        "op": "page_index_layer",
+        "start": false,
+        "suffix": "page_index_layer",
+        "terminal": false
+      },
+      {
+        "op": "review_cud_proposal",
+        "start": false,
+        "suffix": "review_cud_proposal",
+        "terminal": false
+      },
+      {
+        "op": "apply_cud_update",
+        "start": false,
+        "suffix": "apply_cud_update",
+        "terminal": false
+      },
+      {
+        "op": "check_layer_coverage",
+        "start": false,
+        "suffix": "check_layer_coverage",
+        "terminal": false
+      },
+      {
+        "op": "check_layer_satisfaction",
+        "start": false,
+        "suffix": "check_layer_satisfaction",
+        "terminal": false
+      },
+      {
+        "op": "repair_layer_pointers",
+        "start": false,
+        "suffix": "repair_layer_pointers",
+        "terminal": false
+      },
+      {
+        "op": "dedupe_and_filter_layer",
+        "start": false,
+        "suffix": "dedupe_and_filter_layer",
+        "terminal": false
+      },
+      {
+        "op": "validate_layer_commit",
+        "start": false,
+        "suffix": "validate_layer_commit",
+        "terminal": false
+      },
+      {
+        "op": "commit_layer_children",
+        "start": false,
+        "suffix": "commit_layer_children",
+        "terminal": false
+      },
+      {
+        "op": "check_children_expandable",
+        "start": false,
+        "suffix": "check_children_expandable",
+        "terminal": false
+      },
+      {
+        "op": "enqueue_next_layer_frontier",
+        "start": false,
+        "suffix": "enqueue_next_layer_frontier",
+        "terminal": false
+      },
+      {
+        "op": "finalize_semantic_tree",
+        "start": false,
+        "suffix": "finalize_semantic_tree",
+        "terminal": false
+      },
+      {
+        "op": "validate_tree",
+        "start": false,
+        "suffix": "validate_tree",
+        "terminal": false
+      },
+      {
+        "op": "export_graph",
+        "start": false,
+        "suffix": "export_graph",
+        "terminal": false
+      },
+      {
+        "op": "persist_canonical_graph",
+        "start": false,
+        "suffix": "persist_canonical_graph",
+        "terminal": false
+      },
+      {
+        "op": "parse_failure",
+        "start": false,
+        "suffix": "parse_failure",
+        "terminal": true
+      },
+      {
+        "op": "end",
+        "start": false,
+        "suffix": "end",
+        "terminal": true
+      }
+    ]
+  },
+  "ocr_artifact_quality": [
+    {
+      "expected": null,
+      "payload": {
+        "text": "Alpha"
+      }
+    },
+    {
+      "expected": "invalid OCR quality status",
+      "payload": {
+        "metadata": {
+          "ocr_quality_status": "bad"
+        }
+      }
+    },
+    {
+      "expected": "OCR quality status is rejected",
+      "payload": {
+        "metadata": {
+          "ocr_quality_status": "rejected"
+        }
+      }
+    },
+    {
+      "expected": "accepted OCR quality status cannot include diagnostics",
+      "payload": {
+        "metadata": {
+          "ocr_quality_diagnostics": [
+            {
+              "code": "unresolved_items",
+              "message": "provider unresolved item",
+              "severity": "warning"
+            }
+          ],
+          "ocr_quality_status": "accepted"
+        }
+      }
+    },
+    {
+      "expected": null,
+      "payload": {
+        "metadata": {
+          "ocr_quality_diagnostics": [
+            {
+              "code": "empty_ocr_output",
+              "message": "provider reported no OCR evidence",
+              "severity": "warning"
+            }
+          ],
+          "ocr_quality_status": "flagged"
+        }
+      }
+    },
+    {
+      "expected": "OCR artifact contains error-severity quality diagnostics",
+      "payload": {
+        "metadata": {
+          "ocr_quality_diagnostics": [
+            {
+              "code": "invalid",
+              "message": "invalid evidence",
+              "severity": "error"
+            }
+          ],
+          "ocr_quality_status": "flagged"
+        }
+      }
+    }
+  ],
+  "ocr_artifact_schema": [
+    {
+      "expected": null,
+      "metadata": {
+        "ocr_json_version": "workflow_ingest_v1"
+      }
+    },
+    {
+      "expected": null,
+      "metadata": {
+        "ocr_json_version": "0.1"
+      }
+    },
+    {
+      "expected": "unsupported OCR artifact schema version: '0.2'",
+      "metadata": {
+        "ocr_json_version": "0.2"
+      }
+    },
+    {
+      "expected": "unsupported OCR artifact schema version: missing",
+      "metadata": {}
+    }
+  ],
+  "ocr_provider_artifacts": [
+    {
+      "artifact": {
+        "OCR_text_clusters": [
+          {
+            "bb_x_max": 100.0,
+            "bb_x_min": 0.0,
+            "bb_y_max": 15.0,
+            "bb_y_min": 0.0,
+            "cluster_number": 0,
+            "continuation_id": null,
+            "text": "Alpha clause"
+          }
+        ],
+        "contains_table": false,
+        "data_loss_likelihood": 0.0,
+        "estimated_rotation_degrees": 0.0,
+        "incomplete_text": false,
+        "incomplete_words_on_edge": false,
+        "is_empty_page": false,
+        "meaningful_ordering": [
+          0
+        ],
+        "non_text_objects": [],
+        "page_x_max": 100.0,
+        "page_x_min": 0.0,
+        "page_y_max": 100.0,
+        "page_y_min": 0.0,
+        "printed_page_number": "1",
+        "scan_quality": "medium",
+        "source_item_count": 1,
+        "spatial_accuracy": "page",
+        "unresolved_item_count": 0
+      },
+      "expected": {
+        "clusters": [
+          {
+            "cluster_number": 0,
+            "text": "Alpha clause"
+          }
+        ],
+        "non_text_objects": 0
+      },
+      "model": "bonsai2",
+      "page_number": 1,
+      "provider": "bonsai"
+    },
+    {
+      "artifact": {
+        "OCR_text_clusters": [
+          {
+            "bb_x_max": 100.0,
+            "bb_x_min": 0.0,
+            "bb_y_max": 15.0,
+            "bb_y_min": 0.0,
+            "cluster_number": 0,
+            "continuation_id": null,
+            "text": "First line"
+          },
+          {
+            "bb_x_max": 100.0,
+            "bb_x_min": 0.0,
+            "bb_y_max": 35.0,
+            "bb_y_min": 20.0,
+            "cluster_number": 1,
+            "continuation_id": null,
+            "text": "Second line"
+          }
+        ],
+        "contains_table": false,
+        "data_loss_likelihood": 0.0,
+        "estimated_rotation_degrees": 0.0,
+        "incomplete_text": false,
+        "incomplete_words_on_edge": false,
+        "is_empty_page": false,
+        "meaningful_ordering": [
+          0,
+          1,
+          2
+        ],
+        "non_text_objects": [
+          {
+            "bb_x_max": 100.0,
+            "bb_x_min": 0.0,
+            "bb_y_max": 10.0,
+            "bb_y_min": 0.0,
+            "cluster_number": 2,
+            "description": "logo"
+          }
+        ],
+        "page_x_max": 100.0,
+        "page_x_min": 0.0,
+        "page_y_max": 100.0,
+        "page_y_min": 0.0,
+        "printed_page_number": "2",
+        "scan_quality": "medium",
+        "source_item_count": 3,
+        "spatial_accuracy": "page",
+        "unresolved_item_count": 0
+      },
+      "expected": {
+        "clusters": [
+          {
+            "cluster_number": 0,
+            "text": "First line"
+          },
+          {
+            "cluster_number": 1,
+            "text": "Second line"
+          }
+        ],
+        "non_text_objects": 1
+      },
+      "model": "gpt-4.1-mini",
+      "page_number": 2,
+      "provider": "openai"
+    },
+    {
+      "artifact": {
+        "OCR_text_clusters": [
+          {
+            "bb_x_max": 100.0,
+            "bb_x_min": 0.0,
+            "bb_y_max": 15.0,
+            "bb_y_min": 0.0,
+            "cluster_number": 0,
+            "continuation_id": null,
+            "text": "Served page"
+          }
+        ],
+        "contains_table": false,
+        "data_loss_likelihood": 0.0,
+        "estimated_rotation_degrees": 0.0,
+        "incomplete_text": false,
+        "incomplete_words_on_edge": false,
+        "is_empty_page": false,
+        "meaningful_ordering": [
+          0
+        ],
+        "non_text_objects": [],
+        "page_x_max": 100.0,
+        "page_x_min": 0.0,
+        "page_y_max": 100.0,
+        "page_y_min": 0.0,
+        "printed_page_number": "3",
+        "scan_quality": "medium",
+        "source_item_count": 1,
+        "spatial_accuracy": "page",
+        "unresolved_item_count": 0
+      },
+      "expected": {
+        "clusters": [
+          {
+            "cluster_number": 0,
+            "text": "Served page"
+          }
+        ],
+        "non_text_objects": 0
+      },
+      "model": "ocr-model",
+      "page_number": 3,
+      "provider": "kserve"
+    }
+  ],
+  "page_index_candidates": [
+    {
+      "expected_kinds": [
+        "heading_markdown",
+        "paragraph"
+      ],
+      "expected_texts": [
+        "# Section One",
+        "Paragraph one."
+      ],
+      "page_number": 1,
+      "page_text": "# Section One\n\nParagraph one.",
+      "source_format": "markdown"
+    }
+  ],
+  "page_index_classify_blocks": [
+    {
+      "end_char": 7,
+      "expected": {
+        "heading_level": 1,
+        "kind_hint": "heading_markdown",
+        "node_type": "HEADING",
+        "title": "Alpha"
+      },
+      "options": {
+        "source_format": "markdown"
+      },
+      "start_char": 0,
+      "text": "# Alpha"
+    },
+    {
+      "end_char": 16,
+      "expected": {
+        "heading_level": 1,
+        "kind_hint": "heading_plain",
+        "node_type": "HEADING",
+        "title": "Section 1: Scope"
+      },
+      "options": {
+        "is_first": true,
+        "source_format": "text"
+      },
+      "start_char": 0,
+      "text": "Section 1: Scope"
+    },
+    {
+      "end_char": 19,
+      "expected": {
+        "kind_hint": "term_list_item",
+        "node_type": "TERM",
+        "title": "Definition: Scope"
+      },
+      "options": {
+        "source_format": "text"
+      },
+      "start_char": 0,
+      "text": "- Definition: Scope"
+    }
+  ],
+  "page_index_normalize_text": [
+    {
+      "expected": "alpha beta",
+      "text": "  Alpha   Beta  "
+    }
+  ],
+  "page_index_outlines": [
+    {
+      "expected_block_specs": [
+        {
+          "child_nodes": [
+            {
+              "child_nodes": [],
+              "display_excerpt": null,
+              "excerpt": "Paragraph one.",
+              "node_type": "PARAGRAPH",
+              "source_role": "content",
+              "summary": "",
+              "title": "Paragraph one."
+            }
+          ],
+          "display_excerpt": null,
+          "excerpt": "# Section One",
+          "node_type": "HEADING",
+          "source_role": "heading",
+          "summary": "",
+          "title": "Section One"
+        }
+      ],
+      "expected_diagnostics": {
+        "assignment_count": 2,
+        "assignment_mode": "heuristic_deterministic",
+        "candidate_count": 2,
+        "fallback_reason": null,
+        "validation_errors": [],
+        "validation_warnings": []
+      },
+      "page_number": 1,
+      "page_text": "# Section One\n\nParagraph one.",
+      "source_format": "markdown"
+    }
+  ],
+  "page_index_provider_assignments": [
+    {
+      "expected": [
+        {
+          "child_count": 0,
+          "excerpt": "Alpha paragraph.",
+          "node_type": "PARAGRAPH",
+          "summary": "summary for 1",
+          "title": "Alpha paragraph."
+        },
+        {
+          "child_count": 0,
+          "excerpt": "Beta paragraph.",
+          "node_type": "PARAGRAPH",
+          "summary": "summary for 2",
+          "title": "Beta paragraph."
+        }
+      ],
+      "page_number": 1,
+      "page_text": "Alpha paragraph.\n\nBeta paragraph.",
+      "provider_response": {
+        "assignments": [
+          {
+            "block_id": "p0001-b001",
+            "node_type": "PARAGRAPH",
+            "parent_id": null,
+            "summary": "summary for 1",
+            "title": "Alpha paragraph."
+          },
+          {
+            "block_id": "p0001-b002",
+            "node_type": "PARAGRAPH",
+            "parent_id": null,
+            "summary": "summary for 2",
+            "title": "Beta paragraph."
+          }
+        ]
+      },
+      "source_format": "text"
+    }
+  ],
+  "page_index_split_pages": [
+    {
+      "expected": [
+        "one",
+        "two"
+      ],
+      "raw_text": "one\n\n--- PAGE BREAK ---\n\ntwo"
+    },
+    {
+      "expected": [
+        "first",
+        "form feed\tsecond"
+      ],
+      "raw_text": "first\fform feed\tsecond"
+    }
+  ],
+  "pdf_rasterizer_configuration": {
+    "backend": "poppler",
+    "dpi": 200,
+    "fmt": "png",
+    "rotation": 0
+  },
+  "pointer_matching": {
+    "all_exact_occurrences": [
+      {
+        "expected": [
+          [
+            0,
+            4
+          ],
+          [
+            11,
+            15
+          ]
+        ],
+        "haystack": "alpha beta alpha",
+        "needle": "alpha"
+      },
+      {
+        "expected": [],
+        "haystack": "alpha",
+        "needle": ""
+      }
+    ],
+    "best_occurrence_by_proximity": [
+      {
+        "expected": [
+          11,
+          15
+        ],
+        "occurrences": [
+          [
+            0,
+            4
+          ],
+          [
+            11,
+            15
+          ]
+        ],
+        "proposed_start": 10
+      }
+    ],
+    "safe_slice": [
+      {
+        "end_inclusive": 3,
+        "expected": "bcd",
+        "start": 1,
+        "text": "abcdef"
+      },
+      {
+        "end_inclusive": -1,
+        "expected": "abcdef",
+        "start": -1,
+        "text": "abcdef"
+      },
+      {
+        "end_inclusive": 9,
+        "expected": "",
+        "start": 6,
+        "text": "abcdef"
+      }
+    ],
+    "soft_exact_positions": [
+      {
+        "diagnostic": {
+          "collapsed": false,
+          "name": "exact"
+        },
+        "expected": [
+          [
+            6,
+            9
+          ]
+        ],
+        "source_text": "alpha beta alpha",
+        "verbatim": "beta"
+      },
+      {
+        "diagnostic": {
+          "collapsed": true,
+          "name": "exact"
+        },
+        "expected": [
+          [
+            0,
+            11
+          ]
+        ],
+        "source_text": "alpha   beta",
+        "verbatim": "alpha beta"
+      },
+      {
+        "diagnostic": null,
+        "expected": [],
+        "source_text": "alpha beta",
+        "verbatim": "missing"
+      }
+    ],
+    "soft_exact_positions_fuzzy": [
+      {
+        "diagnostic": null,
+        "expected": [],
+        "fuzzy_len_stretch": 0.25,
+        "fuzzy_stride_frac": 0.1,
+        "fuzzy_threshold": 0.95,
+        "source_text": "Alpha page",
+        "verbatim": "missing text"
+      }
+    ],
+    "whitespace_collapse": [
+      {
+        "expected": "alpha beta",
+        "text": "  alpha   beta  "
+      }
+    ]
+  },
+  "render_nodes_payload": [
+    {
+      "expected": "{\"nodes\":[{\"a\":2,\"b\":1}]}",
+      "nodes": [
+        {
+          "a": 2,
+          "b": 1
+        }
+      ]
+    }
+  ],
+  "semantic_tree_kge_export": [
+    {
+      "doc_id": "doc",
+      "expected": {
+        "doc_id": "doc",
+        "edges": [
+          {
+            "id": "57ae6da0-abc3-5344-ab1d-2fd48a4e2953",
+            "label": "parent-child",
+            "mentions": [
+              {
+                "spans": []
+              }
+            ],
+            "metadata": {
+              "doc_id": "doc",
+              "insertion_method": "test-v1"
+            },
+            "relation": "HAS_CHILD",
+            "source_edge_ids": [],
+            "source_ids": [
+              "e4948298-72ab-5dc4-8920-fd426e9bed75"
+            ],
+            "summary": "e4948298-72ab-5dc4-8920-fd426e9bed75 -> 79c78d9c-ec92-5cd1-8936-acd49f4d526a (HAS_CHILD)",
+            "target_edge_ids": [],
+            "target_ids": [
+              "79c78d9c-ec92-5cd1-8936-acd49f4d526a"
+            ],
+            "type": "relationship"
+          },
+          {
+            "id": "8f1e3647-8fc9-5a3f-a904-f2f8da148fa9",
+            "label": "parent-child",
+            "mentions": [
+              {
+                "spans": []
+              }
+            ],
+            "metadata": {
+              "doc_id": "doc",
+              "insertion_method": "test-v1"
+            },
+            "relation": "HAS_CHILD",
+            "source_edge_ids": [],
+            "source_ids": [
+              "e4948298-72ab-5dc4-8920-fd426e9bed75"
+            ],
+            "summary": "e4948298-72ab-5dc4-8920-fd426e9bed75 -> 6b09c400-6263-538f-97a6-662da3c83c50 (HAS_CHILD)",
+            "target_edge_ids": [],
+            "target_ids": [
+              "6b09c400-6263-538f-97a6-662da3c83c50"
+            ],
+            "type": "relationship"
+          }
+        ],
+        "insertion_method": "test-v1",
+        "nodes": [
+          {
+            "id": "e4948298-72ab-5dc4-8920-fd426e9bed75",
+            "label": "root",
+            "mentions": [
+              {
+                "spans": []
+              }
+            ],
+            "metadata": {
+              "doc_id": "doc",
+              "insertion_method": "test-v1",
+              "level_from_root": 0,
+              "parent_id": null,
+              "pointers": [],
+              "semantic_node_type": "DOCUMENT_ROOT"
+            },
+            "properties": {
+              "kind": "document_root"
+            },
+            "summary": "root:\n",
+            "type": "entity"
+          },
+          {
+            "id": "79c78d9c-ec92-5cd1-8936-acd49f4d526a",
+            "label": "alpha",
+            "mentions": [
+              {
+                "spans": [
+                  {
+                    "collection_page_url": "doc://doc",
+                    "context_after": "",
+                    "context_before": "",
+                    "doc_id": "doc",
+                    "document_page_url": "doc://doc#p1_c0",
+                    "end_char": 4,
+                    "excerpt": "Alpha",
+                    "insertion_method": "test-v1",
+                    "page_number": 1,
+                    "source_cluster_id": "p1_c0",
+                    "start_char": 0,
+                    "verification": null
+                  }
+                ]
+              }
+            ],
+            "metadata": {
+              "doc_id": "doc",
+              "insertion_method": "test-v1",
+              "level_from_root": 1,
+              "parent_id": "e4948298-72ab-5dc4-8920-fd426e9bed75",
+              "pointers": [
+                {
+                  "end_char": 4,
+                  "end_delimiter": null,
+                  "source_cluster_id": "p1_c0",
+                  "start_char": 0,
+                  "start_delimiter": null,
+                  "validation_method": null,
+                  "verbatim_text": "Alpha"
+                }
+              ],
+              "semantic_node_type": "TEXT_FLOW"
+            },
+            "summary": "alpha:\nAlpha",
+            "type": "entity"
+          },
+          {
+            "id": "6b09c400-6263-538f-97a6-662da3c83c50",
+            "label": "gamma",
+            "mentions": [
+              {
+                "spans": [
+                  {
+                    "collection_page_url": "doc://doc",
+                    "context_after": "",
+                    "context_before": "",
+                    "doc_id": "doc",
+                    "document_page_url": "doc://doc#p1_c1",
+                    "end_char": 4,
+                    "excerpt": "Gamma",
+                    "insertion_method": "test-v1",
+                    "page_number": 1,
+                    "source_cluster_id": "p1_c1",
+                    "start_char": 0,
+                    "verification": null
+                  }
+                ]
+              }
+            ],
+            "metadata": {
+              "doc_id": "doc",
+              "insertion_method": "test-v1",
+              "level_from_root": 1,
+              "parent_id": "e4948298-72ab-5dc4-8920-fd426e9bed75",
+              "pointers": [
+                {
+                  "end_char": 4,
+                  "end_delimiter": null,
+                  "source_cluster_id": "p1_c1",
+                  "start_char": 0,
+                  "start_delimiter": null,
+                  "validation_method": null,
+                  "verbatim_text": "Gamma"
+                }
+              ],
+              "semantic_node_type": "TEXT_FLOW"
+            },
+            "summary": "gamma:\nGamma",
+            "type": "entity"
+          }
+        ]
+      },
+      "insertion_method": "test-v1",
+      "parser_source_map": {
+        "p1_c0": {
+          "id": "p1_c0",
+          "text": "Alpha Beta"
+        },
+        "p1_c1": {
+          "id": "p1_c1",
+          "text": "Gamma"
+        }
+      },
+      "tree": {
+        "child_nodes": [
+          {
+            "child_nodes": [],
+            "level_from_root": 1,
+            "node_id": "79c78d9c-ec92-5cd1-8936-acd49f4d526a",
+            "node_type": "TEXT_FLOW",
+            "parent_id": "e4948298-72ab-5dc4-8920-fd426e9bed75",
+            "title": "alpha",
+            "total_content_pointers": [
+              {
+                "end_char": 4,
+                "end_delimiter": null,
+                "source_cluster_id": "p1_c0",
+                "start_char": 0,
+                "start_delimiter": null,
+                "validation_method": null,
+                "verbatim_text": "Alpha"
+              }
+            ]
+          },
+          {
+            "child_nodes": [],
+            "level_from_root": 1,
+            "node_id": "6b09c400-6263-538f-97a6-662da3c83c50",
+            "node_type": "TEXT_FLOW",
+            "parent_id": "e4948298-72ab-5dc4-8920-fd426e9bed75",
+            "title": "gamma",
+            "total_content_pointers": [
+              {
+                "end_char": 4,
+                "end_delimiter": null,
+                "source_cluster_id": "p1_c1",
+                "start_char": 0,
+                "start_delimiter": null,
+                "validation_method": null,
+                "verbatim_text": "Gamma"
+              }
+            ]
+          }
+        ],
+        "level_from_root": 0,
+        "node_id": "e4948298-72ab-5dc4-8920-fd426e9bed75",
+        "node_type": "DOCUMENT_ROOT",
+        "parent_id": null,
+        "title": "root",
+        "total_content_pointers": []
+      }
+    }
+  ],
+  "service_workflow_predicates": [
+    {
+      "edge": {
+        "dst": "workflow|layer_excerpt_method",
+        "edge_id": "edge-1",
+        "is_default": false,
+        "multiplicity": "one",
+        "name": "edge",
+        "predicate": null,
+        "priority": 100,
+        "src": "root"
+      },
+      "expected": true,
+      "name": "parse_strategy_layer_excerpt",
+      "state": {
+        "current_layer_context": {
+          "metadata": {
+            "disabled_strategies": [],
+            "parse_strategy": "layer_excerpt"
+          }
+        }
+      }
+    },
+    {
+      "edge": {
+        "dst": "workflow|layer_boundary_method",
+        "edge_id": "edge-2",
+        "is_default": false,
+        "multiplicity": "one",
+        "name": "edge",
+        "predicate": null,
+        "priority": 100,
+        "src": "root"
+      },
+      "expected": true,
+      "name": "parse_strategy_layer_boundary",
+      "state": {
+        "current_layer_context": {
+          "metadata": {
+            "disabled_strategies": [],
+            "parse_strategy": "layer_boundary"
+          }
+        }
+      }
+    },
+    {
+      "edge": {
+        "dst": "workflow|page_index_layer",
+        "edge_id": "edge-3",
+        "is_default": false,
+        "multiplicity": "one",
+        "name": "edge",
+        "predicate": null,
+        "priority": 100,
+        "src": "root"
+      },
+      "expected": true,
+      "name": "parse_strategy_page_index",
+      "state": {
+        "current_layer_context": {
+          "metadata": {
+            "disabled_strategies": [],
+            "parse_strategy": "page_index"
+          }
+        }
+      }
+    },
+    {
+      "edge": {
+        "dst": "workflow|any",
+        "edge_id": "edge-4",
+        "is_default": false,
+        "multiplicity": "one",
+        "name": "edge",
+        "predicate": null,
+        "priority": 100,
+        "src": "root"
+      },
+      "expected": true,
+      "name": "strategy_attempted",
+      "state": {}
+    },
+    {
+      "edge": {
+        "dst": "workflow|any",
+        "edge_id": "edge-5",
+        "is_default": false,
+        "multiplicity": "one",
+        "name": "edge",
+        "predicate": null,
+        "priority": 100,
+        "src": "root"
+      },
+      "expected": true,
+      "name": "layer_satisfied",
+      "state": {
+        "current_layer_result": {
+          "satisfied": true
+        },
+        "current_layer_review": {
+          "coverage_gap_notes": [],
+          "coverage_ok": true,
+          "duplicate_child_notes": [],
+          "metadata": {},
+          "overlap_conflicts": [],
+          "satisfied": true,
+          "structural_issues": [],
+          "validation_diagnostics": []
+        }
+      }
+    },
+    {
+      "edge": {
+        "dst": "workflow|any",
+        "edge_id": "edge-6",
+        "is_default": false,
+        "multiplicity": "one",
+        "name": "edge",
+        "predicate": null,
+        "priority": 100,
+        "src": "root"
+      },
+      "expected": false,
+      "name": "layer_satisfied",
+      "state": {
+        "current_layer_result": {
+          "satisfied": true
+        },
+        "current_layer_review": {
+          "coverage_gap_notes": [],
+          "coverage_ok": true,
+          "duplicate_child_notes": [],
+          "metadata": {},
+          "overlap_conflicts": [
+            {
+              "source_cluster_id": "p1_c0"
+            }
+          ],
+          "satisfied": true,
+          "structural_issues": [],
+          "validation_diagnostics": []
+        }
+      }
+    },
+    {
+      "edge": {
+        "dst": "workflow|any",
+        "edge_id": "edge-7",
+        "is_default": false,
+        "multiplicity": "one",
+        "name": "edge",
+        "predicate": null,
+        "priority": 100,
+        "src": "root"
+      },
+      "expected": true,
+      "name": "strategy_failed_with_remaining",
+      "state": {
+        "current_layer_context": {
+          "metadata": {
+            "disabled_strategies": [
+              "layer_excerpt",
+              "layer_boundary"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "edge": {
+        "dst": "workflow|any",
+        "edge_id": "edge-8",
+        "is_default": false,
+        "multiplicity": "one",
+        "name": "edge",
+        "predicate": null,
+        "priority": 100,
+        "src": "root"
+      },
+      "expected": true,
+      "name": "all_strategies_exhausted",
+      "state": {
+        "current_layer_context": {
+          "metadata": {
+            "disabled_strategies": [
+              "layer_excerpt",
+              "layer_boundary",
+              "page_index"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "edge": {
+        "dst": "workflow|any",
+        "edge_id": "edge-9",
+        "is_default": false,
+        "multiplicity": "one",
+        "name": "edge",
+        "predicate": null,
+        "priority": 100,
+        "src": "root"
+      },
+      "expected": true,
+      "name": "strategy_selection_failed",
+      "state": {
+        "strategy_selection_error": "no strategy selected"
+      }
+    },
+    {
+      "edge": {
+        "dst": "workflow|any",
+        "edge_id": "edge-10",
+        "is_default": false,
+        "multiplicity": "one",
+        "name": "edge",
+        "predicate": null,
+        "priority": 100,
+        "src": "root"
+      },
+      "expected": true,
+      "name": "commit_candidates_valid",
+      "state": {
+        "current_layer_review": {
+          "metadata": {
+            "commit_validation": true
+          },
+          "satisfied": true
+        }
+      }
+    },
+    {
+      "edge": {
+        "dst": "workflow|any",
+        "edge_id": "edge-11",
+        "is_default": false,
+        "multiplicity": "one",
+        "name": "edge",
+        "predicate": null,
+        "priority": 100,
+        "src": "root"
+      },
+      "expected": true,
+      "name": "commit_candidates_invalid",
+      "state": {
+        "current_layer_review": {
+          "metadata": {
+            "commit_validation": true
+          },
+          "satisfied": false
+        }
+      }
+    },
+    {
+      "edge": {
+        "dst": "workflow|any",
+        "edge_id": "edge-12",
+        "is_default": false,
+        "multiplicity": "one",
+        "name": "edge",
+        "predicate": null,
+        "priority": 100,
+        "src": "root"
+      },
+      "expected": true,
+      "name": "batch_has_repair_candidates",
+      "state": {
+        "current_layer_context": {
+          "parent_node_ids": [
+            "p1",
+            "p2"
+          ]
+        },
+        "current_layer_result": {
+          "children": [
+            {
+              "parent_node_id": "p1"
+            }
+          ]
+        },
+        "current_layer_review": {
+          "metadata": {}
+        }
+      }
+    },
+    {
+      "edge": {
+        "dst": "workflow|any",
+        "edge_id": "edge-13",
+        "is_default": false,
+        "multiplicity": "one",
+        "name": "edge",
+        "predicate": null,
+        "priority": 100,
+        "src": "root"
+      },
+      "expected": false,
+      "name": "batch_has_repair_candidates",
+      "state": {
+        "current_layer_context": {
+          "parent_node_ids": [
+            "p1",
+            "p2"
+          ]
+        },
+        "current_layer_result": {
+          "children": [
+            {
+              "parent_node_id": "p1"
+            }
+          ]
+        },
+        "current_layer_review": {
+          "metadata": {
+            "review_failure": "provider"
+          }
+        }
+      }
+    }
+  ],
   "source_map_entry_text": [
     {
-      "entry": {"text": "primary", "content": "fallback"},
+      "entry": {
+        "content": "fallback",
+        "text": "primary"
+      },
       "expected": "primary"
     },
     {
-      "entry": {"text": " ", "content": "fallback"},
+      "entry": {
+        "content": "fallback",
+        "text": " "
+      },
       "expected": "fallback"
     },
     {
@@ -15,560 +1509,38 @@
     {
       "entry": {
         "OCR_text_clusters": [
-          {"text": 17, "content": "actual cluster"},
-          {"text": "second cluster"},
+          {
+            "content": "actual cluster",
+            "text": 17
+          },
+          {
+            "text": "second cluster"
+          },
           "not a cluster"
         ],
         "non_text_objects": [
-          {"description": false},
-          {"text": "Figure caption"}
+          {
+            "description": false
+          },
+          {
+            "text": "Figure caption"
+          }
         ]
       },
       "expected": "actual cluster\nsecond cluster"
     },
     {
-      "entry": {"non_text_objects": [{"description": false}, {"text": "Figure caption"}]},
-      "expected": "Figure caption"
-    }
-  ],
-  "semantic_tree_kge_export": [
-    {
-      "tree": {
-        "node_id": "e4948298-72ab-5dc4-8920-fd426e9bed75",
-        "parent_id": null,
-        "node_type": "DOCUMENT_ROOT",
-        "title": "root",
-        "total_content_pointers": [],
-        "child_nodes": [
+      "entry": {
+        "non_text_objects": [
           {
-            "node_id": "79c78d9c-ec92-5cd1-8936-acd49f4d526a",
-            "parent_id": "e4948298-72ab-5dc4-8920-fd426e9bed75",
-            "node_type": "TEXT_FLOW",
-            "title": "alpha",
-            "total_content_pointers": [
-              {
-                "source_cluster_id": "p1_c0",
-                "start_char": 0,
-                "end_char": 4,
-                "verbatim_text": "Alpha",
-                "start_delimiter": null,
-                "end_delimiter": null,
-                "validation_method": null
-              }
-            ],
-            "child_nodes": [],
-            "level_from_root": 1
+            "description": false
           },
           {
-            "node_id": "6b09c400-6263-538f-97a6-662da3c83c50",
-            "parent_id": "e4948298-72ab-5dc4-8920-fd426e9bed75",
-            "node_type": "TEXT_FLOW",
-            "title": "gamma",
-            "total_content_pointers": [
-              {
-                "source_cluster_id": "p1_c1",
-                "start_char": 0,
-                "end_char": 4,
-                "verbatim_text": "Gamma",
-                "start_delimiter": null,
-                "end_delimiter": null,
-                "validation_method": null
-              }
-            ],
-            "child_nodes": [],
-            "level_from_root": 1
-          }
-        ],
-        "level_from_root": 0
-      },
-      "parser_source_map": {
-        "p1_c0": {"id": "p1_c0", "text": "Alpha Beta"},
-        "p1_c1": {"id": "p1_c1", "text": "Gamma"}
-      },
-      "doc_id": "doc",
-      "insertion_method": "test-v1",
-      "expected": {
-        "doc_id": "doc",
-        "insertion_method": "test-v1",
-        "nodes": [
-          {
-            "id": "e4948298-72ab-5dc4-8920-fd426e9bed75",
-            "label": "root",
-            "type": "entity",
-            "summary": "root:\n",
-            "metadata": {
-              "semantic_node_type": "DOCUMENT_ROOT",
-              "doc_id": "doc",
-              "parent_id": null,
-              "pointers": [],
-              "insertion_method": "test-v1",
-              "level_from_root": 0
-            },
-            "mentions": [{"spans": []}],
-            "properties": {"kind": "document_root"}
-          },
-          {
-            "id": "79c78d9c-ec92-5cd1-8936-acd49f4d526a",
-            "label": "alpha",
-            "type": "entity",
-            "summary": "alpha:\nAlpha",
-            "metadata": {
-              "semantic_node_type": "TEXT_FLOW",
-              "doc_id": "doc",
-              "parent_id": "e4948298-72ab-5dc4-8920-fd426e9bed75",
-              "pointers": [
-                {
-                  "source_cluster_id": "p1_c0",
-                  "start_char": 0,
-                  "end_char": 4,
-                  "verbatim_text": "Alpha",
-                  "start_delimiter": null,
-                  "end_delimiter": null,
-                  "validation_method": null
-                }
-              ],
-              "insertion_method": "test-v1",
-              "level_from_root": 1
-            },
-            "mentions": [
-              {
-                "spans": [
-                  {
-                    "doc_id": "doc",
-                    "collection_page_url": "doc://doc",
-                    "document_page_url": "doc://doc#p1_c0",
-                    "insertion_method": "test-v1",
-                    "page_number": 1,
-                    "start_char": 0,
-                    "end_char": 4,
-                    "excerpt": "Alpha",
-                    "context_before": "",
-                    "context_after": "",
-                    "source_cluster_id": "p1_c0",
-                    "verification": null
-                  }
-                ]
-              }
-            ]
-          },
-          {
-            "id": "6b09c400-6263-538f-97a6-662da3c83c50",
-            "label": "gamma",
-            "type": "entity",
-            "summary": "gamma:\nGamma",
-            "metadata": {
-              "semantic_node_type": "TEXT_FLOW",
-              "doc_id": "doc",
-              "parent_id": "e4948298-72ab-5dc4-8920-fd426e9bed75",
-              "pointers": [
-                {
-                  "source_cluster_id": "p1_c1",
-                  "start_char": 0,
-                  "end_char": 4,
-                  "verbatim_text": "Gamma",
-                  "start_delimiter": null,
-                  "end_delimiter": null,
-                  "validation_method": null
-                }
-              ],
-              "insertion_method": "test-v1",
-              "level_from_root": 1
-            },
-            "mentions": [
-              {
-                "spans": [
-                  {
-                    "doc_id": "doc",
-                    "collection_page_url": "doc://doc",
-                    "document_page_url": "doc://doc#p1_c1",
-                    "insertion_method": "test-v1",
-                    "page_number": 1,
-                    "start_char": 0,
-                    "end_char": 4,
-                    "excerpt": "Gamma",
-                    "context_before": "",
-                    "context_after": "",
-                    "source_cluster_id": "p1_c1",
-                    "verification": null
-                  }
-                ]
-              }
-            ]
-          }
-        ],
-        "edges": [
-          {
-            "id": "57ae6da0-abc3-5344-ab1d-2fd48a4e2953",
-            "label": "parent-child",
-            "type": "relationship",
-            "summary": "e4948298-72ab-5dc4-8920-fd426e9bed75 -> 79c78d9c-ec92-5cd1-8936-acd49f4d526a (HAS_CHILD)",
-            "relation": "HAS_CHILD",
-            "source_ids": ["e4948298-72ab-5dc4-8920-fd426e9bed75"],
-            "target_ids": ["79c78d9c-ec92-5cd1-8936-acd49f4d526a"],
-            "source_edge_ids": [],
-            "target_edge_ids": [],
-            "mentions": [{"spans": []}],
-            "metadata": {
-              "doc_id": "doc",
-              "insertion_method": "test-v1"
-            }
-          },
-          {
-            "id": "8f1e3647-8fc9-5a3f-a904-f2f8da148fa9",
-            "label": "parent-child",
-            "type": "relationship",
-            "summary": "e4948298-72ab-5dc4-8920-fd426e9bed75 -> 6b09c400-6263-538f-97a6-662da3c83c50 (HAS_CHILD)",
-            "relation": "HAS_CHILD",
-            "source_ids": ["e4948298-72ab-5dc4-8920-fd426e9bed75"],
-            "target_ids": ["6b09c400-6263-538f-97a6-662da3c83c50"],
-            "source_edge_ids": [],
-            "target_edge_ids": [],
-            "mentions": [{"spans": []}],
-            "metadata": {
-              "doc_id": "doc",
-              "insertion_method": "test-v1"
-            }
+            "text": "Figure caption"
           }
         ]
-      }
-    }
-  ],
-  "default_token_estimate": [
-    {"text": "", "expected": 1},
-    {"text": "abcd", "expected": 1},
-    {"text": "abcde", "expected": 2}
-  ],
-  "render_nodes_payload": [
-    {
-      "nodes": [{"b": 1, "a": 2}],
-      "expected": "{\"nodes\":[{\"a\":2,\"b\":1}]}"
-    }
-  ],
-  "batch_nodes": [
-    {
-      "items": [{"id": "one"}, {"id": "two"}, {"id": "three"}],
-      "max_nodes": 2,
-      "base_prompt_tokens": 0,
-      "per_node_overhead_tokens": 0,
-      "expected": [[{"id": "one"}, {"id": "two"}], [{"id": "three"}]]
-    }
-  ],
-  "page_index_split_pages": [
-    {
-      "raw_text": "one\n\n--- PAGE BREAK ---\n\ntwo",
-      "expected": ["one", "two"]
-    },
-    {
-      "raw_text": "first\fform feed\tsecond",
-      "expected": ["first", "form feed\tsecond"]
-    }
-  ],
-  "page_index_classify_blocks": [
-    {
-      "text": "# Alpha",
-      "start_char": 0,
-      "end_char": 7,
-      "options": {"source_format": "markdown"},
-      "expected": {
-        "node_type": "HEADING",
-        "title": "Alpha",
-        "kind_hint": "heading_markdown",
-        "heading_level": 1
-      }
-    },
-    {
-      "text": "Section 1: Scope",
-      "start_char": 0,
-      "end_char": 16,
-      "options": {"source_format": "text", "is_first": true},
-      "expected": {
-        "node_type": "HEADING",
-        "title": "Section 1: Scope",
-        "kind_hint": "heading_plain",
-        "heading_level": 1
-      }
-    },
-    {
-      "text": "- Definition: Scope",
-      "start_char": 0,
-      "end_char": 19,
-      "options": {"source_format": "text"},
-      "expected": {
-        "node_type": "TERM",
-        "title": "Definition: Scope",
-        "kind_hint": "term_list_item"
-      }
-    }
-  ],
-  "page_index_outlines": [
-    {
-      "page_text": "# Section One\n\nParagraph one.",
-      "page_number": 1,
-      "source_format": "markdown",
-      "expected_block_specs": [
-        {
-          "title": "Section One",
-          "node_type": "HEADING",
-          "excerpt": "# Section One",
-          "display_excerpt": null,
-          "summary": "",
-          "source_role": "heading",
-          "child_nodes": [
-            {
-              "title": "Paragraph one.",
-              "node_type": "PARAGRAPH",
-              "excerpt": "Paragraph one.",
-              "display_excerpt": null,
-              "summary": "",
-              "source_role": "content",
-              "child_nodes": []
-            }
-          ]
-        }
-      ],
-      "expected_diagnostics": {
-        "assignment_mode": "heuristic_deterministic",
-        "candidate_count": 2,
-        "assignment_count": 2,
-        "validation_errors": [],
-        "validation_warnings": [],
-        "fallback_reason": null
-      }
-    }
-  ],
-  "pointer_matching": {
-    "safe_slice": [
-      {"text": "abcdef", "start": 1, "end_inclusive": 3, "expected": "bcd"},
-      {"text": "abcdef", "start": -1, "end_inclusive": -1, "expected": "abcdef"},
-      {"text": "abcdef", "start": 6, "end_inclusive": 9, "expected": ""}
-    ],
-    "all_exact_occurrences": [
-      {"haystack": "alpha beta alpha", "needle": "alpha", "expected": [[0,4],[11,15]]},
-      {"haystack": "alpha", "needle": "", "expected": []}
-    ],
-    "best_occurrence_by_proximity": [
-      {"occurrences": [[0,4],[11,15]], "proposed_start": 10, "expected": [11,15]}
-    ],
-    "whitespace_collapse": [
-      {"text": "  alpha   beta  ", "expected": "alpha beta"}
-    ],
-    "soft_exact_positions": [
-      {
-        "source_text": "alpha beta alpha",
-        "verbatim": "beta",
-        "expected": [[6,9]],
-        "diagnostic": {"name": "exact", "collapsed": false}
       },
-      {
-        "source_text": "alpha   beta",
-        "verbatim": "alpha beta",
-        "expected": [[0,11]],
-        "diagnostic": {"name": "exact", "collapsed": true}
-      },
-      {
-        "source_text": "alpha beta",
-        "verbatim": "missing",
-        "expected": [],
-        "diagnostic": null
-      }
-    ],
-    "soft_exact_positions_fuzzy": [
-      {
-        "source_text": "Alpha page",
-        "verbatim": "missing text",
-        "fuzzy_threshold": 0.95,
-        "fuzzy_len_stretch": 0.25,
-        "fuzzy_stride_frac": 0.10,
-        "expected": [],
-        "diagnostic": null
-      }
-    ]
-  },
-  "ocr_artifact_schema": [
-    {
-      "metadata": {"ocr_json_version": "workflow_ingest_v1"},
-      "expected": null
-    },
-    {
-      "metadata": {"ocr_json_version": "0.1"},
-      "expected": null
-    },
-    {
-      "metadata": {"ocr_json_version": "0.2"},
-      "expected": "unsupported OCR artifact schema version: '0.2'"
-    },
-    {
-      "metadata": {},
-      "expected": "unsupported OCR artifact schema version: missing"
-    }
-  ],
-  "ocr_artifact_quality": [
-    {"payload": {"text": "Alpha"}, "expected": null},
-    {"payload": {"metadata": {"ocr_quality_status": "bad"}}, "expected": "invalid OCR quality status"},
-    {"payload": {"metadata": {"ocr_quality_status": "rejected"}}, "expected": "OCR quality status is rejected"},
-    {
-      "payload": {
-        "metadata": {
-          "ocr_quality_status": "accepted",
-          "ocr_quality_diagnostics": [{
-            "code": "unresolved_items",
-            "severity": "warning",
-            "message": "provider unresolved item"
-          }]
-        }
-      },
-      "expected": "accepted OCR quality status cannot include diagnostics"
-    },
-    {
-      "payload": {
-        "metadata": {
-          "ocr_quality_status": "flagged",
-          "ocr_quality_diagnostics": [{
-            "code": "empty_ocr_output",
-            "severity": "warning",
-            "message": "provider reported no OCR evidence"
-          }]
-        }
-      },
-      "expected": null
-    },
-    {
-      "payload": {
-        "metadata": {
-          "ocr_quality_status": "flagged",
-          "ocr_quality_diagnostics": [{
-            "code": "invalid",
-            "severity": "error",
-            "message": "invalid evidence"
-          }]
-        }
-      },
-      "expected": "OCR artifact contains error-severity quality diagnostics"
-    }
-  ],
-  "service_workflow_predicates": [
-    {
-      "name": "parse_strategy_layer_excerpt",
-      "edge": {"name": "edge", "edge_id": "edge-1", "src": "root", "dst": "workflow|layer_excerpt_method", "predicate": null, "priority": 100, "is_default": false, "multiplicity": "one"},
-      "state": {"current_layer_context": {"metadata": {"parse_strategy": "layer_excerpt", "disabled_strategies": []}}},
-      "expected": true
-    },
-    {
-      "name": "parse_strategy_layer_boundary",
-      "edge": {"name": "edge", "edge_id": "edge-2", "src": "root", "dst": "workflow|layer_boundary_method", "predicate": null, "priority": 100, "is_default": false, "multiplicity": "one"},
-      "state": {"current_layer_context": {"metadata": {"parse_strategy": "layer_boundary", "disabled_strategies": []}}},
-      "expected": true
-    },
-    {
-      "name": "parse_strategy_page_index",
-      "edge": {"name": "edge", "edge_id": "edge-3", "src": "root", "dst": "workflow|page_index_layer", "predicate": null, "priority": 100, "is_default": false, "multiplicity": "one"},
-      "state": {"current_layer_context": {"metadata": {"parse_strategy": "page_index", "disabled_strategies": []}}},
-      "expected": true
-    },
-    {
-      "name": "strategy_attempted",
-      "edge": {"name": "edge", "edge_id": "edge-4", "src": "root", "dst": "workflow|any", "predicate": null, "priority": 100, "is_default": false, "multiplicity": "one"},
-      "state": {},
-      "expected": true
-    },
-    {
-      "name": "layer_satisfied",
-      "edge": {"name": "edge", "edge_id": "edge-5", "src": "root", "dst": "workflow|any", "predicate": null, "priority": 100, "is_default": false, "multiplicity": "one"},
-      "state": {
-        "current_layer_review": {
-          "coverage_ok": true,
-          "satisfied": true,
-          "metadata": {},
-          "overlap_conflicts": [],
-          "coverage_gap_notes": [],
-          "duplicate_child_notes": [],
-          "structural_issues": [],
-          "validation_diagnostics": []
-        },
-        "current_layer_result": {"satisfied": true}
-      },
-      "expected": true
-    },
-    {
-      "name": "layer_satisfied",
-      "edge": {"name": "edge", "edge_id": "edge-6", "src": "root", "dst": "workflow|any", "predicate": null, "priority": 100, "is_default": false, "multiplicity": "one"},
-      "state": {
-        "current_layer_review": {
-          "coverage_ok": true,
-          "satisfied": true,
-          "metadata": {},
-          "overlap_conflicts": [{"source_cluster_id": "p1_c0"}],
-          "coverage_gap_notes": [],
-          "duplicate_child_notes": [],
-          "structural_issues": [],
-          "validation_diagnostics": []
-        },
-        "current_layer_result": {"satisfied": true}
-      },
-      "expected": false
-    },
-    {
-      "name": "strategy_failed_with_remaining",
-      "edge": {"name": "edge", "edge_id": "edge-7", "src": "root", "dst": "workflow|any", "predicate": null, "priority": 100, "is_default": false, "multiplicity": "one"},
-      "state": {"current_layer_context": {"metadata": {"disabled_strategies": ["layer_excerpt", "layer_boundary"]}}},
-      "expected": true
-    },
-    {
-      "name": "all_strategies_exhausted",
-      "edge": {"name": "edge", "edge_id": "edge-8", "src": "root", "dst": "workflow|any", "predicate": null, "priority": 100, "is_default": false, "multiplicity": "one"},
-      "state": {"current_layer_context": {"metadata": {"disabled_strategies": ["layer_excerpt", "layer_boundary", "page_index"]}}},
-      "expected": true
-    },
-    {
-      "name": "strategy_selection_failed",
-      "edge": {"name": "edge", "edge_id": "edge-9", "src": "root", "dst": "workflow|any", "predicate": null, "priority": 100, "is_default": false, "multiplicity": "one"},
-      "state": {"strategy_selection_error": "no strategy selected"},
-      "expected": true
-    },
-    {
-      "name": "commit_candidates_valid",
-      "edge": {"name": "edge", "edge_id": "edge-10", "src": "root", "dst": "workflow|any", "predicate": null, "priority": 100, "is_default": false, "multiplicity": "one"},
-      "state": {"current_layer_review": {"satisfied": true, "metadata": {"commit_validation": true}}},
-      "expected": true
-    },
-    {
-      "name": "commit_candidates_invalid",
-      "edge": {"name": "edge", "edge_id": "edge-11", "src": "root", "dst": "workflow|any", "predicate": null, "priority": 100, "is_default": false, "multiplicity": "one"},
-      "state": {"current_layer_review": {"satisfied": false, "metadata": {"commit_validation": true}}},
-      "expected": true
-    },
-    {
-      "name": "batch_has_repair_candidates",
-      "edge": {"name": "edge", "edge_id": "edge-12", "src": "root", "dst": "workflow|any", "predicate": null, "priority": 100, "is_default": false, "multiplicity": "one"},
-      "state": {
-        "current_layer_context": {"parent_node_ids": ["p1", "p2"]},
-        "current_layer_review": {"metadata": {}},
-        "current_layer_result": {"children": [{"parent_node_id": "p1"}]}
-      },
-      "expected": true
-    },
-    {
-      "name": "batch_has_repair_candidates",
-      "edge": {"name": "edge", "edge_id": "edge-13", "src": "root", "dst": "workflow|any", "predicate": null, "priority": 100, "is_default": false, "multiplicity": "one"},
-      "state": {
-        "current_layer_context": {"parent_node_ids": ["p1", "p2"]},
-        "current_layer_review": {"metadata": {"review_failure": "provider"}},
-        "current_layer_result": {"children": [{"parent_node_id": "p1"}]}
-      },
-      "expected": false
-    }
-  ],
-  "page_index_normalize_text": [
-    {"text": "  Alpha   Beta  ", "expected": "alpha beta"}
-  ],
-  "page_index_candidates": [
-    {
-      "page_text": "# Section One\n\nParagraph one.",
-      "page_number": 1,
-      "source_format": "markdown",
-      "expected_texts": ["# Section One", "Paragraph one."],
-      "expected_kinds": ["heading_markdown", "paragraph"]
+      "expected": "Figure caption"
     }
   ]
 }
-

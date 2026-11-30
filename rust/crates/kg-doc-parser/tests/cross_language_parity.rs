@@ -23,7 +23,7 @@ use kg_doc_parser::{
     page_index_source_text::split_pages, semantic_indexing as indexing,
     source_text::source_map_entry_text,
 };
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::path::PathBuf;
 
 fn fixture() -> Value {
@@ -455,4 +455,158 @@ fn semantic_indexing_contracts_match_python() {
             "batch ordering must match Python"
         );
     }
+}
+
+#[test]
+fn ocr_provider_artifacts_match_python() {
+    let payload = fixture();
+    for case in payload["ocr_provider_artifacts"].as_array().unwrap() {
+        let normalized = kg_doc_parser::bonsai_ocr::normalize_ocr_artifact(
+            case["artifact"].clone(),
+            case["page_number"].as_u64().unwrap(),
+            case["model"].as_str().unwrap(),
+            case["provider"].as_str().unwrap(),
+        )
+        .unwrap();
+        let clusters: Vec<Value> = normalized["OCR_text_clusters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|cluster| {
+                json!({
+                    "text": cluster["text"],
+                    "cluster_number": cluster["cluster_number"],
+                })
+            })
+            .collect();
+        let actual = json!({
+            "clusters": clusters,
+            "non_text_objects": normalized["non_text_objects"].as_array().unwrap().len(),
+        });
+        assert_eq!(actual, case["expected"]);
+    }
+}
+
+#[test]
+fn page_index_provider_assignments_match_python() {
+    let payload = fixture();
+    for case in payload["page_index_provider_assignments"]
+        .as_array()
+        .unwrap()
+    {
+        let assignments = kg_doc_parser::page_index_provider::decode_block_assignment_batch(
+            &serde_json::to_string(&case["provider_response"]).unwrap(),
+        )
+        .unwrap();
+        let source_format = match case["source_format"].as_str().unwrap() {
+            "markdown" => kg_doc_parser::page_index_contracts::PageIndexSourceFormat::Markdown,
+            _ => kg_doc_parser::page_index_contracts::PageIndexSourceFormat::Text,
+        };
+        let candidates = kg_doc_parser::page_index_candidates::extract_candidate_blocks(
+            case["page_text"].as_str().unwrap(),
+            case["page_number"].as_u64().unwrap() as u32,
+            source_format,
+        );
+        let specs = kg_doc_parser::page_index_pipeline::assemble_page_index_blocks(
+            &candidates,
+            &assignments,
+        );
+        let actual: Vec<Value> = specs
+            .iter()
+            .map(|spec| {
+                json!({
+                    "title": spec.title,
+                    "node_type": spec.node_type,
+                    "excerpt": spec.excerpt,
+                    "summary": spec.summary,
+                    "child_count": spec.child_nodes.len(),
+                })
+            })
+            .collect();
+        assert_eq!(Value::Array(actual), case["expected"]);
+    }
+}
+
+#[test]
+fn ingest_workflow_design_matches_python() {
+    let payload = fixture();
+    let expected = &payload["ingest_workflow_design"];
+    let design = kg_doc_parser::runtime::build_ingest_workflow_design("kg_doc_parser.ingest.v1");
+    let nodes: Vec<Value> = design
+        .nodes
+        .iter()
+        .map(|node| {
+            json!({
+                "suffix": design.node_suffix(&node.node_id),
+                "op": node.op,
+                "start": node.start,
+                "terminal": node.terminal,
+            })
+        })
+        .collect();
+    assert_eq!(Value::Array(nodes), expected["nodes"]);
+    let edges: Vec<Value> = design
+        .edges
+        .iter()
+        .map(|edge| {
+            json!({
+                "src": design.node_suffix(&edge.src),
+                "dst": design.node_suffix(&edge.dst),
+                "predicate": edge.predicate,
+            })
+        })
+        .collect();
+    assert_eq!(Value::Array(edges), expected["edges"]);
+}
+
+#[test]
+fn pdf_rasterizer_configuration_matches_python() {
+    let payload = fixture();
+    let expected = &payload["pdf_rasterizer_configuration"];
+    let rasterizer = kg_doc_parser::pdf_rasterizer::PopplerPdfRasterizer::with_dpi(
+        expected["dpi"].as_u64().unwrap() as u32,
+    );
+    let configuration: Value =
+        serde_json::from_str(&rasterizer.configuration_fingerprint()).unwrap();
+    assert_eq!(configuration["backend"], expected["backend"]);
+    assert_eq!(configuration["dpi"], expected["dpi"]);
+    assert_eq!(configuration["fmt"], expected["fmt"]);
+    assert_eq!(configuration["rotation"], expected["rotation"]);
+}
+
+#[test]
+fn demo_summary_keys_match_python() {
+    let payload = fixture();
+    let expected = payload["demo_summary_keys"]["keys"].as_array().unwrap();
+    let artifacts = kg_doc_parser::demo_harness::DemoHarnessArtifacts {
+        output_dir: std::path::PathBuf::from("demo"),
+        probe_path: std::path::PathBuf::from("demo/probe-events.jsonl"),
+        summary_path: std::path::PathBuf::from("demo/demo-summary.json"),
+        cache_dir: std::path::PathBuf::from("demo/llm-cache"),
+        engine_dir: std::path::PathBuf::from("demo/engines"),
+        server_data_dir: std::path::PathBuf::from("demo/server-data"),
+        run_id: Some("run-demo-doc-abc123".to_string()),
+        status: Some("succeeded".to_string()),
+        canonical_write_confirmed: true,
+        persistence_mode: Some("single_stage".to_string()),
+        kg_authority: Some("kg-doc-parser-rust-runtime".to_string()),
+    };
+    let config = kg_doc_parser::demo_harness::DemoHarnessConfig {
+        output_dir: std::path::PathBuf::from("demo"),
+        ..Default::default()
+    };
+    let summary =
+        kg_doc_parser::demo_harness::demo_summary_payload(&artifacts, &config, "children");
+    let mut keys: Vec<&str> = summary
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    let expected: Vec<&str> = expected
+        .iter()
+        .map(|value| value.as_str().unwrap())
+        .collect();
+    assert_eq!(keys, expected);
 }

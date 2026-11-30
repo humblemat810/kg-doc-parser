@@ -4,14 +4,18 @@ import json
 from pathlib import Path
 
 import pytest
+from kogwistar.runtime.contract import WorkflowEdgeInfo
 
+from kg_doc_parser.semantic_document_splitting_layerwise_edits import (
+    SemanticNode,
+    semantic_tree_to_kge_payload,
+)
 from kg_doc_parser.semantic_indexing_contracts import (
     batch_nodes,
     default_token_estimate,
     json_compact,
     render_nodes_payload,
 )
-from kg_doc_parser.semantic_source_text import source_map_entry_text
 from kg_doc_parser.semantic_pointer_matching import (
     all_exact_occurrences,
     best_occurrence_by_proximity,
@@ -19,28 +23,36 @@ from kg_doc_parser.semantic_pointer_matching import (
     soft_exact_positions,
     whitespace_collapse,
 )
-from kg_doc_parser.semantic_document_splitting_layerwise_edits import SemanticNode, semantic_tree_to_kge_payload
-from kg_doc_parser.workflow_ingest.page_index_source_text import _split_pages
-from kg_doc_parser.workflow_ingest.page_index_classification import _classify_block
-from kg_doc_parser.workflow_ingest.page_index import _heuristic_page_outline
-from kg_doc_parser.workflow_ingest.page_index_tree import page_index_normalize_text
-from kg_doc_parser.workflow_ingest.page_index_candidates import _extract_candidate_blocks
-from kg_doc_parser.workflow_ingest.parser_core_session import source_map_fingerprint
-from kg_doc_parser.workflow_ingest.ocr_artifacts import artifact_schema_error
-from kg_doc_parser.workflow_ingest.ocr_quality_policy import ocr_artifact_quality_error
-from kg_doc_parser.workflow_ingest.service import workflow_predicates
-from kogwistar.runtime.contract import WorkflowEdgeInfo
-from kg_doc_parser.workflow_ingest.ocr_providers import list_ocr_provider_capabilities
-from kg_doc_parser.workflow_ingest.document_models import (
-    AdaptiveGroupingPolicy,
-    BoundingBox,
-    SourceLocation,
-)
+from kg_doc_parser.semantic_source_text import source_map_entry_text
+from kg_doc_parser.workflow_ingest.design import build_ingest_workflow_design
 from kg_doc_parser.workflow_ingest.document_grouping import (
     GroupProposal,
     group_node_id,
     grouping_policy_identity,
 )
+from kg_doc_parser.workflow_ingest.document_models import (
+    AdaptiveGroupingPolicy,
+    BoundingBox,
+    SourceLocation,
+)
+from kg_doc_parser.workflow_ingest.ocr_artifacts import artifact_schema_error
+from kg_doc_parser.workflow_ingest.ocr_page_runner import _coerce_ocr_response
+from kg_doc_parser.workflow_ingest.ocr_pdf_rendering import (
+    _builtin_pdf_rasterizer_configuration,
+)
+from kg_doc_parser.workflow_ingest.ocr_providers import list_ocr_provider_capabilities
+from kg_doc_parser.workflow_ingest.ocr_quality_policy import ocr_artifact_quality_error
+from kg_doc_parser.workflow_ingest.page_index import _heuristic_page_outline
+from kg_doc_parser.workflow_ingest.page_index_candidates import (
+    _assemble_page_index_blocks,
+    _extract_candidate_blocks,
+)
+from kg_doc_parser.workflow_ingest.page_index_classification import _classify_block
+from kg_doc_parser.workflow_ingest.page_index_contracts import BlockAssignment
+from kg_doc_parser.workflow_ingest.page_index_source_text import _split_pages
+from kg_doc_parser.workflow_ingest.page_index_tree import page_index_normalize_text
+from kg_doc_parser.workflow_ingest.parser_core_session import source_map_fingerprint
+from kg_doc_parser.workflow_ingest.service import workflow_predicates
 
 pytestmark = pytest.mark.ci
 
@@ -288,3 +300,114 @@ def test_semantic_indexing_contracts_match_rust() -> None:
             )
             == case["expected"]
         )
+
+
+def test_ocr_provider_artifacts_match_rust() -> None:
+    payload = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    for case in payload["ocr_provider_artifacts"]:
+        response = _coerce_ocr_response(case["artifact"])
+        actual = {
+            "clusters": [
+                {
+                    "text": cluster.text,
+                    "cluster_number": cluster.cluster_number,
+                }
+                for cluster in response.OCR_text_clusters
+            ],
+            "non_text_objects": len(response.non_text_objects),
+        }
+        assert actual == case["expected"]
+
+
+def test_page_index_provider_assignments_match_rust() -> None:
+    payload = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    for case in payload["page_index_provider_assignments"]:
+        candidates = _extract_candidate_blocks(
+            case["page_text"],
+            page_number=case["page_number"],
+            source_format=case["source_format"],
+        )
+        assignments = [
+            BlockAssignment.model_validate(item)
+            for item in case["provider_response"]["assignments"]
+        ]
+        specs = _assemble_page_index_blocks(
+            candidates=candidates,
+            assignments=assignments,
+        )
+        actual = [
+            {
+                "title": spec.title,
+                "node_type": spec.node_type,
+                "excerpt": spec.excerpt,
+                "summary": spec.summary,
+                "child_count": len(spec.child_nodes),
+            }
+            for spec in specs
+        ]
+        assert actual == case["expected"]
+
+
+def test_ingest_workflow_design_matches_rust() -> None:
+    payload = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    expected = payload["ingest_workflow_design"]
+    nodes, edges = build_ingest_workflow_design("kg_doc_parser.ingest.v1")
+    actual_nodes = [
+        {
+            "suffix": node.safe_get_id().split("|")[-1],
+            "op": node.op,
+            "start": bool(node.start),
+            "terminal": bool(node.terminal),
+        }
+        for node in nodes
+    ]
+    actual_edges = [
+        {
+            "src": edge.source_ids[0].split("|")[-1],
+            "dst": edge.target_ids[0].split("|")[-1],
+            "predicate": edge.metadata.get("wf_predicate"),
+        }
+        for edge in edges
+    ]
+    assert actual_nodes == expected["nodes"]
+    assert actual_edges == expected["edges"]
+
+
+def test_pdf_rasterizer_configuration_matches_rust() -> None:
+    payload = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    expected = payload["pdf_rasterizer_configuration"]
+    configuration = json.loads(_builtin_pdf_rasterizer_configuration())
+    assert configuration["dpi"] == expected["dpi"]
+    assert configuration["fmt"] == expected["fmt"]
+    assert configuration["rotation"] == expected["rotation"]
+
+
+def test_demo_summary_keys_match_rust() -> None:
+    from kg_doc_parser.workflow_ingest.demo_harness import (
+        DemoHarnessArtifacts,
+        DemoHarnessConfig,
+        demo_summary_payload,
+    )
+
+    payload = json.loads(FIXTURE.read_text(encoding="utf-8"))
+    expected = payload["demo_summary_keys"]["keys"]
+    config = DemoHarnessConfig(output_dir=Path("demo"))
+    artifacts = DemoHarnessArtifacts(
+        output_dir=Path("demo"),
+        probe_path=Path("demo/probe-events.jsonl"),
+        summary_path=Path("demo/demo-summary.json"),
+        cache_dir=Path("demo/llm-cache"),
+        engine_dir=Path("demo/engines"),
+        server_data_dir=Path("demo/server-data"),
+        run_id="run-demo-doc-abc123",
+        status="succeeded",
+        canonical_write_confirmed=True,
+        persistence_mode="single_stage",
+        kg_authority="kg-doc-parser-rust-runtime",
+    )
+    summary = demo_summary_payload(
+        artifacts=artifacts,
+        config=config,
+        proposal_mode="children",
+    )
+    assert sorted(summary) == expected
