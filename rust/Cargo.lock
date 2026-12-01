@@ -870,6 +870,8 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "kogwistar-api",
+ "kogwistar-contracts",
+ "kogwistar-engine",
  "kogwistar-runtime",
  "kogwistar-store-chroma",
  "png",
