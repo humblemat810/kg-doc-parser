@@ -92,6 +92,8 @@ class ModelInvariantError(ValueError):
 
 
 #========================= OCR DOC
+# Parser-owned OCR application models.  Kogwistar core supplies reusable
+# rendering/batching primitives, but it must not duplicate these active models.
 
 # pre-validation model
 class box_2d(BaseModel): # text box for ocr, the id here is not a database unique id but a unique id for identified object

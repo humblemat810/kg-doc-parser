@@ -3,7 +3,8 @@
 The SQLite store remains an artifact/cache index.  The durable workflow state,
 step trace, and resume frontier are owned by ``WorkflowRuntime``.  Provider
 callables and the state store are injected dependencies and never serialized
-into checkpoint state.
+into checkpoint state.  This runtime-backed workflow, including Gemini, is
+parser-owned application behavior; Kogwistar core supplies reusable primitives.
 """
 
 from __future__ import annotations
