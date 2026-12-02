@@ -37,9 +37,9 @@ use crate::runners::LayerwiseLevelProvider;
 use crate::semantic::{HydratedTextPointer, SemanticNode};
 use crate::service::{evaluate_workflow_predicate, WorkflowEdgeInfo};
 
+use kogwistar_contracts::attach_rust_native_executor_attestation;
 use kogwistar_engine::EntityProjection;
 use kogwistar_runtime::{execute_native_step, RuntimeNativeStepRequest};
-use kogwistar_contracts::attach_rust_native_executor_attestation;
 
 /// Default workflow identifier for the ingest design.
 pub const DEFAULT_WORKFLOW_ID: &str = "kg_doc_parser.ingest.v1";
@@ -1782,9 +1782,3 @@ second",
         assert_ne!(first, build_run_id(&other));
     }
 }
-
-
-
-
-
-

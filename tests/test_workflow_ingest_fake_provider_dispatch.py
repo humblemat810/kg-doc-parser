@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import pytest
+
 from kg_doc_parser.workflow_ingest.providers import (
     EmbeddingProviderConfig,
     build_embedding_function,
 )
+
+pytestmark = pytest.mark.ci
 
 
 def test_build_embedding_function_lexical_hash() -> None:
