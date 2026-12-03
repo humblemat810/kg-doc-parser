@@ -13,4 +13,4 @@
 | Workflow artifacts parity | DONE | Artifact schema suite |
 | Runtime orchestration | DONE | Engines, design, step resolver and the ingest driver are ported and tested; kogwistar-runtime/engine are ADR-015 recorded-transition reducers (not a general workflow runtime), so the Rust runtime owns parser-side orchestration by design |
 | Demo harness | DONE | Rust demo executes the ingest and records run identity, status and canonical write; server transports (TestClient/SubprocessHttp/ExternalHttp) and ChromaStoreConfig-backed persistence wired in Rust |
-| CI workflow | DONE | Parser CI runs 46416729493 and 46465978646 are green on every job |
+| CI workflow | DONE | Parser CI run 46990588649 is green on every job |
