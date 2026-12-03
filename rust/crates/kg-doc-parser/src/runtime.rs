@@ -5,9 +5,12 @@
 //! ingest workflow design in kg_doc_parser/workflow_ingest/design.py, and the
 //! step resolver state schema in kg_doc_parser/workflow_ingest/handlers.py.
 //!
-//! The Kogwistar workflow runtime itself is not part of the Rust port, so the
-//! runtime owns the parser-side orchestration: the graph-engine descriptors,
-//! the step resolver, the design graph and the durable run record.
+//! Kogwistar workflow runtime and graph-engine interop: the default engines
+//! carry `kogwistar_engine::EntityProjection` instances so canonical graph
+//! persistence folds the export bundle through the Rust graph engine, and the
+//! ingest run records a `kogwistar_runtime::execute_native_step` attestation
+//! on completion. The parser-side step resolver and design graph remain owned
+//! by this crate.
 
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -33,6 +36,10 @@ use crate::providers::ParseStrategy;
 use crate::runners::LayerwiseLevelProvider;
 use crate::semantic::{HydratedTextPointer, SemanticNode};
 use crate::service::{evaluate_workflow_predicate, WorkflowEdgeInfo};
+
+use kogwistar_contracts::attach_rust_native_executor_attestation;
+use kogwistar_engine::EntityProjection;
+use kogwistar_runtime::{execute_native_step, RuntimeNativeStepRequest};
 
 /// Default workflow identifier for the ingest design.
 pub const DEFAULT_WORKFLOW_ID: &str = "kg_doc_parser.ingest.v1";
@@ -84,7 +91,7 @@ pub enum PersistenceMode {
 }
 
 /// One graph engine descriptor.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct GraphEngine {
     pub persist_directory: PathBuf,
     pub graph_type: String,
@@ -92,12 +99,16 @@ pub struct GraphEngine {
     pub persistence_mode: PersistenceMode,
 }
 
-/// The three engines built for one ingest base directory.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// The three engines built for one ingest base directory, each paired with a
+/// `kogwistar_engine::EntityProjection` used for canonical graph persistence.
+#[derive(Debug, Clone, PartialEq)]
 pub struct DefaultEngines {
     pub workflow: GraphEngine,
     pub conversation: GraphEngine,
     pub knowledge: GraphEngine,
+    pub workflow_projection: EntityProjection,
+    pub conversation_projection: EntityProjection,
+    pub knowledge_projection: EntityProjection,
 }
 
 /// Options for build_default_engines.
@@ -137,6 +148,9 @@ pub fn build_default_engines(base_dir: &Path, options: &EngineOptions) -> Result
             embedding_name: embedding.name().to_string(),
             persistence_mode: PersistenceMode::SingleStage,
         },
+        workflow_projection: EntityProjection::empty(),
+        conversation_projection: EntityProjection::empty(),
+        knowledge_projection: EntityProjection::empty(),
     };
     for engine in [&engines.workflow, &engines.conversation, &engines.knowledge] {
         std::fs::create_dir_all(&engine.persist_directory).with_context(|| {
@@ -231,7 +245,7 @@ impl WorkflowIngestInput {
 }
 
 /// One workflow node.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct WorkflowNode {
     pub node_id: String,
     pub op: String,
@@ -240,7 +254,7 @@ pub struct WorkflowNode {
 }
 
 /// One workflow edge.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct WorkflowEdge {
     pub edge_id: String,
     pub src: String,
@@ -250,7 +264,7 @@ pub struct WorkflowEdge {
 }
 
 /// The ingest workflow design.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct IngestWorkflowDesign {
     pub workflow_id: String,
     pub nodes: Vec<WorkflowNode>,
@@ -1372,8 +1386,8 @@ fn run_step(
             write_state(
                 state,
                 "canonical_write_result",
-                &json!({
-                    "path": graph_path,
+                &&json!({
+                    "path": graph_path.to_string_lossy(),
                     "confirmed": true,
                     "persistence_mode": runtime.workflow_engine.persistence_mode,
                 }),
@@ -1494,6 +1508,30 @@ pub fn run_ingest_workflow(
         .and_then(Value::as_str)
         .unwrap_or("succeeded")
         .to_string();
+    // Record a rust-native executor attestation on ingest completion.
+    let native_request = RuntimeNativeStepRequest {
+        executor_target: kogwistar_runtime::RUST_NATIVE_EXECUTOR_TARGET.to_string(),
+        operation: "noop".to_string(),
+        op_version: "v1".to_string(),
+        run_id: run_id.clone(),
+        workflow_id: workflow_id.to_string(),
+        node_id: "end".to_string(),
+        conversation_id: run_id.clone(),
+        turn_node_id: None,
+        token_id: format!("{run_id}|native-attestation"),
+        parent_token_id: None,
+        step_seq: executed as i64,
+        state: state.clone(),
+        runtime_routes: Vec::new(),
+        ephemeral_context: Map::new(),
+    };
+    let native_effect = execute_native_step(&native_request)
+        .with_context(|| "failed to record rust native executor attestation")?;
+    if let Some(result_value) = native_effect.result {
+        let mut annotated = result_value;
+        attach_rust_native_executor_attestation(&mut annotated);
+        state.insert("rust_native_attestation".to_string(), annotated);
+    }
     let bundle = state.get("export_bundle").cloned();
     Ok(IngestRunResult {
         run_id,

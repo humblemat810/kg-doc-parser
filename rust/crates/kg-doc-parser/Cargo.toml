@@ -20,6 +20,8 @@ png = "0.18.1"
 kogwistar-api = { git = "https://github.com/humblemat810/kogwistar.git", tag = "v0.8.2" }
 kogwistar-runtime = { git = "https://github.com/humblemat810/kogwistar.git", tag = "v0.8.2" }
 kogwistar-store-chroma = { git = "https://github.com/humblemat810/kogwistar.git", tag = "v0.8.2" }
+kogwistar-engine = { git = "https://github.com/humblemat810/kogwistar.git", tag = "v0.8.2" }
+kogwistar-contracts = { git = "https://github.com/humblemat810/kogwistar.git", tag = "v0.8.2" }
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread"] }
 axum = { version = "0.8" }
 

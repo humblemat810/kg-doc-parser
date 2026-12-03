@@ -37,7 +37,7 @@ langchain-google-vertexai = { version = "^3.2.4", optional = true }
 pydantic-extension = "^0.0.8"
 rapidfuzz = "^3.14.3"
 mcp = "^2.2.0"
-kogwistar = "0.8.1"
+kogwistar = "0.8.2"
 chromadb = { version = "^1.0.15", optional = true }
 
 [tool.poetry.extras]

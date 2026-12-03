@@ -870,6 +870,8 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "kogwistar-api",
+ "kogwistar-contracts",
+ "kogwistar-engine",
  "kogwistar-runtime",
  "kogwistar-store-chroma",
  "png",
@@ -887,7 +889,7 @@ dependencies = [
 [[package]]
 name = "kogwistar-api"
 version = "0.2.0"
-source = "git+https://github.com/humblemat810/kogwistar.git?tag=v0.8.2#e06680d7166464adcda5a3ce25d066f341570fcf"
+source = "git+https://github.com/humblemat810/kogwistar.git?tag=v0.8.2#7b7bc1433404069a986a9c8ab26905029198c0ed"
 dependencies = [
  "async-stream",
  "axum",
@@ -920,7 +922,7 @@ dependencies = [
 [[package]]
 name = "kogwistar-contracts"
 version = "0.2.0"
-source = "git+https://github.com/humblemat810/kogwistar.git?tag=v0.8.2#e06680d7166464adcda5a3ce25d066f341570fcf"
+source = "git+https://github.com/humblemat810/kogwistar.git?tag=v0.8.2#7b7bc1433404069a986a9c8ab26905029198c0ed"
 dependencies = [
  "hex",
  "ryu",
@@ -934,7 +936,7 @@ dependencies = [
 [[package]]
 name = "kogwistar-engine"
 version = "0.2.0"
-source = "git+https://github.com/humblemat810/kogwistar.git?tag=v0.8.2#e06680d7166464adcda5a3ce25d066f341570fcf"
+source = "git+https://github.com/humblemat810/kogwistar.git?tag=v0.8.2#7b7bc1433404069a986a9c8ab26905029198c0ed"
 dependencies = [
  "blake2",
  "hex",
@@ -952,7 +954,7 @@ dependencies = [
 [[package]]
 name = "kogwistar-runtime"
 version = "0.2.0"
-source = "git+https://github.com/humblemat810/kogwistar.git?tag=v0.8.2#e06680d7166464adcda5a3ce25d066f341570fcf"
+source = "git+https://github.com/humblemat810/kogwistar.git?tag=v0.8.2#7b7bc1433404069a986a9c8ab26905029198c0ed"
 dependencies = [
  "hex",
  "kogwistar-contracts",
@@ -965,7 +967,7 @@ dependencies = [
 [[package]]
 name = "kogwistar-store"
 version = "0.2.0"
-source = "git+https://github.com/humblemat810/kogwistar.git?tag=v0.8.2#e06680d7166464adcda5a3ce25d066f341570fcf"
+source = "git+https://github.com/humblemat810/kogwistar.git?tag=v0.8.2#7b7bc1433404069a986a9c8ab26905029198c0ed"
 dependencies = [
  "kogwistar-contracts",
  "serde",
@@ -977,7 +979,7 @@ dependencies = [
 [[package]]
 name = "kogwistar-store-chroma"
 version = "0.2.0"
-source = "git+https://github.com/humblemat810/kogwistar.git?tag=v0.8.2#e06680d7166464adcda5a3ce25d066f341570fcf"
+source = "git+https://github.com/humblemat810/kogwistar.git?tag=v0.8.2#7b7bc1433404069a986a9c8ab26905029198c0ed"
 dependencies = [
  "kogwistar-store",
  "reqwest",
@@ -990,7 +992,7 @@ dependencies = [
 [[package]]
 name = "kogwistar-store-memory"
 version = "0.2.0"
-source = "git+https://github.com/humblemat810/kogwistar.git?tag=v0.8.2#e06680d7166464adcda5a3ce25d066f341570fcf"
+source = "git+https://github.com/humblemat810/kogwistar.git?tag=v0.8.2#7b7bc1433404069a986a9c8ab26905029198c0ed"
 dependencies = [
  "kogwistar-contracts",
  "kogwistar-engine",
@@ -1002,7 +1004,7 @@ dependencies = [
 [[package]]
 name = "kogwistar-store-postgres"
 version = "0.2.0"
-source = "git+https://github.com/humblemat810/kogwistar.git?tag=v0.8.2#e06680d7166464adcda5a3ce25d066f341570fcf"
+source = "git+https://github.com/humblemat810/kogwistar.git?tag=v0.8.2#7b7bc1433404069a986a9c8ab26905029198c0ed"
 dependencies = [
  "deadpool-postgres",
  "kogwistar-contracts",
@@ -1020,7 +1022,7 @@ dependencies = [
 [[package]]
 name = "kogwistar-store-sqlite"
 version = "0.2.0"
-source = "git+https://github.com/humblemat810/kogwistar.git?tag=v0.8.2#e06680d7166464adcda5a3ce25d066f341570fcf"
+source = "git+https://github.com/humblemat810/kogwistar.git?tag=v0.8.2#7b7bc1433404069a986a9c8ab26905029198c0ed"
 dependencies = [
  "fs2",
  "kogwistar-contracts",

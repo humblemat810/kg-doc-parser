@@ -4,7 +4,8 @@ The workflow still owns resume state, artifacts, and semantic ingestion.  This
 module only answers two questions: which OCR providers are available, and how
 to invoke an optional OCR engine for one image.  All vendor imports remain
 lazy so OCR is deliberately a runtime dependency, not a dependency of the
-parser's base installation.
+parser's base installation.  Provider-specific execution such as Gemini stays
+here; do not reintroduce a direct provider pathway in Kogwistar core.
 """
 
 from __future__ import annotations

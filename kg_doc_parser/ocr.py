@@ -1,3 +1,9 @@
+"""Legacy direct-OCR compatibility entrypoints.
+
+Current OCR execution, including Gemini, is runtime-backed through
+``workflow_ingest``.  Keep this module only for historical Python callers.
+"""
+
 if True:
     import logging
     import os
