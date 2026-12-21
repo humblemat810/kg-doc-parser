@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from typing import cast
 
 from kg_doc_parser.workflow_ingest.semantics import (
     HydratedTextPointer,
@@ -147,3 +148,84 @@ def test_graph_export_preserves_mixed_multimodal_sibling_reading_order() -> None
         "table",
         "body",
     ]
+
+
+def test_graph_export_rebases_page_local_offsets_to_global_multi_page() -> None:
+    """Regression test for ambiguous_exact on multi-page ingest:
+    A short repeated token (e.g. "MagicCube") that is page-local offset 0
+    on page 2 must be rebased to its combined-document global offset, so
+    validate_span does not fail and repair_span does not report ambiguous_exact.
+    Page 1: "Header content here" = 18 chars + \f = page 2 starts at global 19
+    Page 2: "MagicCube is on page 2" -> "MagicCube" at page-local (0-8) -> global (19-27)
+    Page 3: "More MagicCube text" -> "MagicCube" appears again on page 3
+    """
+    source_text = "Header content here\fMagicCube is on page 2\fMore MagicCube text"
+
+    source_map = {
+        "page-1": {"text": "Header content here", "page_number": 1},
+        "page-2": {"text": "MagicCube is on page 2", "page_number": 2},
+        "page-3": {"text": "More MagicCube text", "page_number": 3},
+    }
+
+    pointers = [
+        HydratedTextPointer(
+            source_cluster_id="page-2",
+            start_char=0,
+            end_char=8,
+            verbatim_text="MagicCube",
+        ),
+        HydratedTextPointer(
+            source_cluster_id="page-3",
+            start_char=5,
+            end_char=13,
+            verbatim_text="MagicCube",
+        ),
+    ]
+
+    leaves = {
+        name: SemanticNode(
+            node_id=name,
+            parent_id="root",
+            title=name,
+            node_type="TEXT",
+            total_content_pointers=[pointers[idx]],
+            level_from_root=1,
+        )
+        for idx, name in enumerate(("page2-magic", "page3-magic"))
+    }
+    root = SemanticNode(
+        node_id="root",
+        title="Document",
+        node_type="DOCUMENT_ROOT",
+        child_nodes=[leaves["page2-magic"], leaves["page3-magic"]],
+    )
+
+    payload = semantic_tree_to_kge_payload(
+        root,
+        doc_id="multi-page-repro",
+        parser_source_map=source_map,
+    )
+
+    nodes = payload["nodes"]
+    assert isinstance(nodes, list)
+    mentions = {}
+    for node in nodes:
+        if isinstance(node, dict):
+            for mention in node.get("mentions", []):
+                spans = mention.get("spans", [])
+                if isinstance(spans, list):
+                    for span in spans:
+                        if isinstance(span, dict) and span.get("excerpt") == "MagicCube":
+                            mentions[cast(int, span["page_number"])] = span
+
+    # Page 2: page-local 0 -> global 19, page_number=2
+    assert 2 in mentions, "page-2 MagicCube span missing"
+    assert mentions[2]["start_char"] == 20, mentions[2]
+    assert mentions[2]["end_char"] == 29, mentions[2]
+    assert mentions[2]["page_number"] == 2, mentions[2]
+
+    # Page 3: page-local 5 -> global 43 + 5 = 48, page_number=3
+    assert 3 in mentions, "page-3 MagicCube span missing"
+    assert mentions[3]["start_char"] == 48, mentions[3]
+    assert mentions[3]["end_char"] == 57, mentions[3]
+    assert mentions[3]["page_number"] == 3, mentions[3]
