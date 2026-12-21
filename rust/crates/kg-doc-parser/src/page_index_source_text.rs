@@ -7,7 +7,7 @@ static PAGE_BREAK: LazyLock<Regex> =
 pub fn split_pages(raw_text: &str) -> Vec<String> {
     PAGE_BREAK
         .split(raw_text)
-        .map(|page| page.trim_matches('\n').to_string())
+        .map(|page| page.to_string())
         .filter(|page| !page.trim().is_empty())
         .collect()
 }
@@ -19,6 +19,6 @@ mod tests {
     #[test]
     fn splits_explicit_page_breaks() {
         let raw_text = "one\n\n--- PAGE BREAK ---\n\ntwo";
-        assert_eq!(split_pages(raw_text), vec!["one", "two"]);
+        assert_eq!(split_pages(raw_text), vec!["one\n", "\ntwo"]);
     }
 }

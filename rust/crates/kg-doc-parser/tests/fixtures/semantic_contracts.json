@@ -791,8 +791,8 @@
   "page_index_split_pages": [
     {
       "expected": [
-        "one",
-        "two"
+        "one\n",
+        "\ntwo"
       ],
       "raw_text": "one\n\n--- PAGE BREAK ---\n\ntwo"
     },

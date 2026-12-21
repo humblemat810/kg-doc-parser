@@ -229,3 +229,96 @@ def test_graph_export_rebases_page_local_offsets_to_global_multi_page() -> None:
     assert mentions[3]["start_char"] == 48, mentions[3]
     assert mentions[3]["end_char"] == 57, mentions[3]
     assert mentions[3]["page_number"] == 3, mentions[3]
+def test_graph_export_rebases_page_local_offsets_preserves_trailing_newlines() -> None:
+    """Regression: _split_pages must preserve trailing newlines so page_start_offsets
+    computed from len(page_text) match raw combined-document positions.
+
+    Without the fix, stripped page lengths shift subsequent page offsets by one, so a
+    page-2 token at page-local offset 0 rebases onto the inter-page form-feed instead
+    of the token text. validate_span then fails and repair_span reports ambiguous_exact
+    over the whole document.
+    """
+    raw_text = (
+        "Annual Report\n"
+        "Executive summary of operations.\n"
+        "\f"
+        "MagicCube\n"
+        "MagicCube is a product line launched in Q1.\n"
+        "\f"
+        "MagicCube launch review\n"
+        "The MagicCube launch was successful across regions.\n"
+    )
+
+    from kg_doc_parser.workflow_ingest.page_index_source_text import _split_pages
+
+    pages = _split_pages(raw_text)
+    assert len(pages) == 3
+    assert pages[0].endswith("\n")
+    assert pages[1].endswith("\n")
+    assert pages[2].endswith("\n")
+
+    source_map = {
+        f"page-{i}": {"text": page, "page_number": i}
+        for i, page in enumerate(pages, start=1)
+    }
+
+    pointers = [
+        HydratedTextPointer(
+            source_cluster_id="page-2",
+            start_char=0,
+            end_char=8,
+            verbatim_text="MagicCube",
+        ),
+        HydratedTextPointer(
+            source_cluster_id="page-3",
+            start_char=0,
+            end_char=8,
+            verbatim_text="MagicCube",
+        ),
+    ]
+
+    leaves = {
+        name: SemanticNode(
+            node_id=name,
+            parent_id="root",
+            title=name,
+            node_type="TEXT",
+            total_content_pointers=[pointers[idx]],
+            level_from_root=1,
+        )
+        for idx, name in enumerate(("page2-magic", "page3-magic"))
+    }
+    root = SemanticNode(
+        node_id="root",
+        title="Document",
+        node_type="DOCUMENT_ROOT",
+        child_nodes=[leaves["page2-magic"], leaves["page3-magic"]],
+    )
+
+    payload = semantic_tree_to_kge_payload(
+        root,
+        doc_id="multi-page-trailing-newline",
+        parser_source_map=source_map,
+    )
+
+    nodes = payload["nodes"]
+    assert isinstance(nodes, list)
+    mentions = {}
+    for node in nodes:
+        if isinstance(node, dict):
+            for mention in node.get("mentions", []):
+                spans = mention.get("spans", [])
+                if isinstance(spans, list):
+                    for span in spans:
+                        if isinstance(span, dict) and span.get("excerpt") == "MagicCube":
+                            mentions[int(span["page_number"])] = span
+
+    assert 2 in mentions, "page-2 MagicCube span missing"
+    assert mentions[2]["start_char"] == 48, mentions[2]
+    assert mentions[2]["end_char"] == 57, mentions[2]
+    assert mentions[2]["page_number"] == 2, mentions[2]
+
+    assert 3 in mentions, "page-3 MagicCube span missing"
+    assert mentions[3]["start_char"] == 103, mentions[3]
+    assert mentions[3]["end_char"] == 112, mentions[3]
+    assert mentions[3]["page_number"] == 3, mentions[3]

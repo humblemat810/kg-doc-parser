@@ -17,7 +17,7 @@ def _split_pages(raw_text: str) -> list[str]:
     """Split a logical document into page-sized chunks."""
 
     pages = re.split(r"\f|^\s*--- PAGE BREAK ---\s*$", raw_text, flags=re.MULTILINE)
-    return [page.strip("\n") for page in pages if page.strip()]
+    return [page for page in pages if page.strip()]
 
 
 def build_page_index_workflow_input(
