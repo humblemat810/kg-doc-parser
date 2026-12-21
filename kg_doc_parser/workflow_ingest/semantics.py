@@ -583,6 +583,7 @@ def semantic_tree_to_kge_payload(
             _page_num = _source.get("page_number")
             if _page_num is None:
                 continue
+            _page_num = cast(int, _page_num)
             _page_text = _source_text(_source)
             if _page_num not in page_texts:
                 page_texts[_page_num] = _page_text
@@ -592,11 +593,11 @@ def semantic_tree_to_kge_payload(
             _running += len(page_texts[_page_num]) + 1  # +1 for inter-page form-feed
 
     def _global_start(pointer: HydratedTextPointer) -> int:
-        page_num = parser_source_map.get(pointer.source_cluster_id, {}).get("page_number", 1) if parser_source_map else 1
+        page_num = cast(int, parser_source_map.get(pointer.source_cluster_id, {}).get("page_number", 1)) if parser_source_map else 1
         return page_start_offsets.get(page_num, 0) + pointer.start_char
 
     def _global_end(pointer: HydratedTextPointer) -> int:
-        page_num = parser_source_map.get(pointer.source_cluster_id, {}).get("page_number", 1) if parser_source_map else 1
+        page_num = cast(int, parser_source_map.get(pointer.source_cluster_id, {}).get("page_number", 1)) if parser_source_map else 1
         local_end = pointer.start_char + len(pointer.verbatim_text) if pointer.end_char == -1 else pointer.end_char + 1
         return page_start_offsets.get(page_num, 0) + local_end
 
@@ -625,7 +626,7 @@ def semantic_tree_to_kge_payload(
                 "collection_page_url": f"doc://{doc_id}",
                 "document_page_url": f"doc://{doc_id}#{p.source_cluster_id}",
                 "insertion_method": "workflow_ingest",
-                "page_number": parser_source_map.get(p.source_cluster_id, {}).get("page_number", 1) if parser_source_map else 1,
+                "page_number": cast(int, parser_source_map.get(p.source_cluster_id, {}).get("page_number", 1)) if parser_source_map else 1,
                 "start_char": _global_start(p),
                 "end_char": _global_end(p),
                 "excerpt": p.verbatim_text,
