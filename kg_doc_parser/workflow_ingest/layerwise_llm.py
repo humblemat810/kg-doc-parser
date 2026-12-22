@@ -35,6 +35,7 @@ from .layerwise_boundary_pipeline import (
     _boundary_review_decision_summary,
     _boundary_validation_reason,
     _proposal_validation_reason,
+    _repair_child_pointer_spans,
 )
 from .layerwise_boundary_prompts import (
     _boundary_candidate_lookup,
@@ -1176,7 +1177,11 @@ def build_layerwise_llm_callbacks(
                 build_request=_build_child_messages,
                 invoke=_invoke_child_provider,
                 validate=lambda parsed: _proposal_validation_reason(
-                    parsed=parsed,
+                    parsed=_repair_child_pointer_spans(
+                        parsed=parsed,
+                        current_layer_context=current_layer_context,
+                        parser_source_map=parser_source_map,
+                    ),
                     current_layer_context=current_layer_context,
                     parser_source_map=parser_source_map,
                 ),
