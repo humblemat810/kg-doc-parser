@@ -58,6 +58,127 @@ from .layerwise_boundary_prompts import (
     _make_boundary_summary,
     _trim_multiline_text,
 )
+
+def _repair_child_pointer_spans(
+    *,
+    parsed: LLMCurrentLayerResult,
+    current_layer_context: CurrentLayerContext,
+    parser_source_map: Mapping[str, Mapping[str, object]],
+) -> LLMCurrentLayerResult:
+    """Repair child pointer spans using fuzzy verbatim_text matching.
+
+    When the LLM produces a verbatim_text that doesn't exactly match the
+    computed span (due to off-by-N offset arithmetic errors), this function
+    locates the verbatim_text in the source buffer and rebases the span
+    deterministically.
+
+    This is a purely host-side repair that keeps offset arithmetic out of
+    the model. The model proposes content (verbatim_text); the host fixes
+    coordinates.
+    """
+    source_text_by_cluster = {
+        str(source_cluster_id): _record_text(record)
+        for source_cluster_id, record in parser_source_map.items()
+    }
+    parent_pointers = dict(current_layer_context.parent_content_pointers_by_id)
+    repaired_children: list[LLMLayerChildCandidate] = []
+
+    for child in parsed.children:
+        parent_id = str(child.parent_node_id or "")
+        parent_ptrs = list(parent_pointers.get(parent_id) or [])
+        repaired_pointers = []
+
+        for pointer in child.total_content_pointers:
+            verbatim_text = _pointer_field(pointer, "verbatim_text")
+            source_cluster_id = _pointer_source_cluster_id(pointer)
+
+            if not verbatim_text or not source_cluster_id:
+                repaired_pointers.append(pointer)
+                continue
+
+            source_text = source_text_by_cluster.get(source_cluster_id, "")
+            if not source_text:
+                repaired_pointers.append(pointer)
+                continue
+
+            # Try to locate verbatim_text in source and rebase span
+            repaired = _try_rebase_pointer_span(
+                pointer=pointer,
+                verbatim_text=verbatim_text,
+                source_text=source_text,
+                parent_pointers=parent_ptrs,
+            )
+            repaired_pointers.append(repaired)
+
+        # Create repaired child with updated pointers
+        repaired_child = child.model_copy(
+            update={"total_content_pointers": repaired_pointers}
+        )
+        repaired_children.append(repaired_child)
+
+    return parsed.model_copy(update={"children": repaired_children})
+
+
+def _try_rebase_pointer_span(
+    *,
+    pointer: HydratedTextPointer,
+    verbatim_text: str,
+    source_text: str,
+    parent_pointers: list[HydratedTextPointer],
+) -> HydratedTextPointer:
+    """Try to rebase a pointer span using verbatim_text as anchor.
+
+    Returns the original pointer if repair fails or span is already valid.
+    """
+    # Check if current span already matches verbatim_text exactly
+    start_char = _offset_value(_pointer_field(pointer, "start_char"), -1)
+    end_char = _offset_value(_pointer_field(pointer, "end_char"), -1)
+
+    if start_char >= 0 and end_char >= start_char:
+        # End is inclusive, so slice is [start_char, end_char + 1)
+        current_slice = source_text[start_char : end_char + 1]
+        if current_slice == verbatim_text:
+            return pointer  # Already valid
+
+    # Try to find verbatim_text in source_text
+    # First try exact match
+    match_idx = source_text.find(verbatim_text)
+    if match_idx >= 0:
+        # Check for uniqueness - if multiple matches, prefer the one closest to current span
+        second_match = source_text.find(verbatim_text, match_idx + 1)
+        if second_match < 0:
+            # Unique match found
+            new_start = match_idx
+            new_end = match_idx + len(verbatim_text) - 1  # Inclusive
+            return pointer.model_copy(
+                update={"start_char": new_start, "end_char": new_end}
+            )
+        else:
+            # Multiple matches - pick the one closest to original span
+            if start_char >= 0:
+                dist1 = abs(match_idx - start_char)
+                dist2 = abs(second_match - start_char)
+                best_match = match_idx if dist1 <= dist2 else second_match
+                new_start = best_match
+                new_end = best_match + len(verbatim_text) - 1
+                return pointer.model_copy(
+                    update={"start_char": new_start, "end_char": new_end}
+                )
+
+    # Try case-insensitive match as fallback
+    lower_source = source_text.lower()
+    lower_target = verbatim_text.lower()
+    ci_match_idx = lower_source.find(lower_target)
+    if ci_match_idx >= 0:
+        new_start = ci_match_idx
+        new_end = ci_match_idx + len(verbatim_text) - 1
+        return pointer.model_copy(
+            update={"start_char": new_start, "end_char": new_end}
+        )
+
+    # Could not repair - return original
+    return pointer
+
 def _proposal_validation_reason(
     *,
     parsed: LLMCurrentLayerResult,

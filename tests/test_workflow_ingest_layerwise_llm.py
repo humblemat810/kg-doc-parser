@@ -19,6 +19,7 @@ from kg_doc_parser.workflow_ingest import (
 )
 from kg_doc_parser.workflow_ingest.layerwise_boundary_pipeline import (
     _boundary_identical_parent_child_ids,
+    _repair_child_pointer_spans,
 )
 from kg_doc_parser.workflow_ingest.layerwise_boundary_prompts import (
     _make_boundary_summary,
@@ -1945,6 +1946,36 @@ def test_pointer_repair_accepts_only_unique_exact_relocation():
     assert repaired.verbatim_text == "Alpha clause."
     assert source[repaired.start_char : repaired.end_char + 1] == repaired.verbatim_text
 
+
+
+def test_rebase_pointer_span_fixes_off_by_n_offsets():
+    """Test that rebase function fixes spans when LLM produces correct verbatim_text but wrong offsets."""
+    from kg_doc_parser.workflow_ingest.layerwise_boundary_pipeline import _try_rebase_pointer_span
+    from kg_doc_parser.workflow_ingest.semantics import HydratedTextPointer
+
+    source_text = "The quick brown fox jumps over the lazy dog. The fox is clever."
+    verbatim_text = "quick brown fox"
+
+    # Create a pointer with wrong span (off by 2 characters)
+    wrong_pointer = HydratedTextPointer(
+        source_cluster_id="cluster1",
+        start_char=6,  # Should be 4
+        end_char=21,   # Should be 19
+        verbatim_text=verbatim_text,
+    )
+
+    # Apply rebase
+    repaired = _try_rebase_pointer_span(
+        pointer=wrong_pointer,
+        verbatim_text=verbatim_text,
+        source_text=source_text,
+        parent_pointers=[],
+    )
+
+    # Verify the pointer was repaired
+    assert repaired.start_char == 4
+    assert repaired.end_char == 18
+    assert source_text[repaired.start_char:repaired.end_char + 1] == verbatim_text
 
 def test_llm_layer_pointer_schema_is_offset_only():
     schema_text = str(LLMCurrentLayerReview.model_json_schema())
