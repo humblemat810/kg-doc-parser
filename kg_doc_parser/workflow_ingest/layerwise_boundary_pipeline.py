@@ -51,6 +51,7 @@ from .models import (
     LLMBoundaryProposalBatch,
     LLMCurrentLayerResult,
     LLMLayerChildCandidate,
+    LLMTextPointer,
 )
 from .semantics import HydratedTextPointer
 from .serialization import JsonValue
@@ -86,13 +87,17 @@ def _repair_child_pointer_spans(
     for child in parsed.children:
         parent_id = str(child.parent_node_id or "")
         parent_ptrs = list(parent_pointers.get(parent_id) or [])
-        repaired_pointers = []
+        repaired_pointers: list[HydratedTextPointer | LLMTextPointer] = []
 
         for pointer in child.total_content_pointers:
             verbatim_text = _pointer_field(pointer, "verbatim_text")
             source_cluster_id = _pointer_source_cluster_id(pointer)
 
-            if not verbatim_text or not source_cluster_id:
+            if (
+                not isinstance(verbatim_text, str)
+                or not verbatim_text
+                or not source_cluster_id
+            ):
                 repaired_pointers.append(pointer)
                 continue
 
@@ -121,11 +126,11 @@ def _repair_child_pointer_spans(
 
 def _try_rebase_pointer_span(
     *,
-    pointer: HydratedTextPointer,
+    pointer: HydratedTextPointer | LLMTextPointer,
     verbatim_text: str,
     source_text: str,
     parent_pointers: list[HydratedTextPointer],
-) -> HydratedTextPointer:
+) -> HydratedTextPointer | LLMTextPointer:
     """Try to rebase a pointer span using verbatim_text as anchor.
 
     Returns the original pointer if repair fails or span is already valid.
