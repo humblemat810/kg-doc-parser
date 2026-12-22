@@ -14,6 +14,11 @@ updated to the new core release.
 
 ## Included changes
 
+- Add fuzzy span repair for leaf/child pointer proposals: when a provider
+  returns correct `verbatim_text` but off-by-N character spans, the host
+  locates the verbatim text in the owning cluster source and rebases the
+  span deterministically (unique exact match first, then closest-match and
+  case-insensitive fallbacks). Covers the downstream off-by-N report.
 - Pin `kogwistar` to `0.8.9` in `pyproject.toml` and regenerate
   `poetry.lock` (version, file hashes, and content-hash).
 - Update the PyPy source-profile checkout in `ci.yml` to `v0.8.9`.
