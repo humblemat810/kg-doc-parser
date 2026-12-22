@@ -1950,7 +1950,9 @@ def test_pointer_repair_accepts_only_unique_exact_relocation():
 
 def test_rebase_pointer_span_fixes_off_by_n_offsets():
     """Test that rebase function fixes spans when LLM produces correct verbatim_text but wrong offsets."""
-    from kg_doc_parser.workflow_ingest.layerwise_boundary_pipeline import _try_rebase_pointer_span
+    from kg_doc_parser.workflow_ingest.layerwise_boundary_pipeline import (
+        _try_rebase_pointer_span,
+    )
     from kg_doc_parser.workflow_ingest.semantics import HydratedTextPointer
 
     source_text = "The quick brown fox jumps over the lazy dog. The fox is clever."
@@ -1976,6 +1978,237 @@ def test_rebase_pointer_span_fixes_off_by_n_offsets():
     assert repaired.start_char == 4
     assert repaired.end_char == 18
     assert source_text[repaired.start_char:repaired.end_char + 1] == verbatim_text
+
+def test_rebase_pointer_span_multiple_matches_snap_to_nearest_slight_offset():
+    """Ambiguous exact matches rebase only when the nearest is a slight offset."""
+    from kg_doc_parser.workflow_ingest.layerwise_boundary_pipeline import (
+        _try_rebase_pointer_span,
+    )
+    from kg_doc_parser.workflow_ingest.semantics import HydratedTextPointer
+
+    source_text = "Alpha clause. Beta beta. Alpha clause. Gamma."
+    verbatim_text = "Alpha clause."
+
+    wrong_pointer = HydratedTextPointer(
+        source_cluster_id="cluster1",
+        start_char=23,
+        end_char=24,
+        verbatim_text=verbatim_text,
+    )
+
+    repaired = _try_rebase_pointer_span(
+        pointer=wrong_pointer,
+        verbatim_text=verbatim_text,
+        source_text=source_text,
+        parent_pointers=[],
+    )
+
+    assert repaired.start_char == 25
+    assert repaired.end_char == 37
+    assert source_text[repaired.start_char : repaired.end_char + 1] == verbatim_text
+
+
+def test_rebase_pointer_span_multiple_matches_fail_closed_when_far():
+    """Ambiguous matches far from the current span fail closed (original pointer)."""
+    from kg_doc_parser.workflow_ingest.layerwise_boundary_pipeline import (
+        _try_rebase_pointer_span,
+    )
+    from kg_doc_parser.workflow_ingest.semantics import HydratedTextPointer
+
+    source_text = "Alpha clause. Beta beta. Alpha clause. Gamma."
+    verbatim_text = "Alpha clause."
+
+    far_pointer = HydratedTextPointer(
+        source_cluster_id="cluster1",
+        start_char=12,
+        end_char=13,
+        verbatim_text=verbatim_text,
+    )
+
+    repaired = _try_rebase_pointer_span(
+        pointer=far_pointer,
+        verbatim_text=verbatim_text,
+        source_text=source_text,
+        parent_pointers=[],
+    )
+
+    assert repaired is far_pointer
+
+
+def test_rebase_pointer_span_nearest_snap_requires_less_than_half_length():
+    """The snap radius is strict: exactly half the verbatim length fails closed."""
+    from kg_doc_parser.workflow_ingest.layerwise_boundary_pipeline import (
+        _try_rebase_pointer_span,
+    )
+    from kg_doc_parser.workflow_ingest.semantics import HydratedTextPointer
+
+    source_text = "abcdefXYabcdefZW"
+    verbatim_text = "abcdef"
+
+    at_boundary = HydratedTextPointer(
+        source_cluster_id="c",
+        start_char=3,
+        end_char=4,
+        verbatim_text=verbatim_text,
+    )
+    repaired = _try_rebase_pointer_span(
+        pointer=at_boundary,
+        verbatim_text=verbatim_text,
+        source_text=source_text,
+        parent_pointers=[],
+    )
+    assert repaired is at_boundary
+
+    just_inside = HydratedTextPointer(
+        source_cluster_id="c",
+        start_char=1,
+        end_char=2,
+        verbatim_text=verbatim_text,
+    )
+    repaired = _try_rebase_pointer_span(
+        pointer=just_inside,
+        verbatim_text=verbatim_text,
+        source_text=source_text,
+        parent_pointers=[],
+    )
+    assert repaired.start_char == 0
+    assert repaired.end_char == 5
+
+
+def test_rebase_pointer_span_ambiguous_without_anchor_fails_closed():
+    """Without a valid current start there is no radius anchor; fail closed."""
+    from kg_doc_parser.workflow_ingest.layerwise_boundary_pipeline import (
+        _try_rebase_pointer_span,
+    )
+    from kg_doc_parser.workflow_ingest.semantics import HydratedTextPointer
+
+    source_text = "Alpha clause. Beta beta. Alpha clause. Gamma."
+    verbatim_text = "Alpha clause."
+
+    pointer = HydratedTextPointer(
+        source_cluster_id="cluster1",
+        start_char=-1,
+        end_char=-1,
+        verbatim_text=verbatim_text,
+    )
+
+    repaired = _try_rebase_pointer_span(
+        pointer=pointer,
+        verbatim_text=verbatim_text,
+        source_text=source_text,
+        parent_pointers=[],
+    )
+
+    assert repaired is pointer
+
+
+def test_rebase_pointer_span_single_char_snaps_only_within_exact_position():
+    """Single-char verbatim snaps only at distance 0; other occurrences fail closed."""
+    from kg_doc_parser.workflow_ingest.layerwise_boundary_pipeline import (
+        _try_rebase_pointer_span,
+    )
+    from kg_doc_parser.workflow_ingest.semantics import HydratedTextPointer
+
+    source_text = "ababa"
+    verbatim_text = "a"
+
+    wrong_end = HydratedTextPointer(
+        source_cluster_id="c",
+        start_char=2,
+        end_char=3,
+        verbatim_text=verbatim_text,
+    )
+    repaired = _try_rebase_pointer_span(
+        pointer=wrong_end,
+        verbatim_text=verbatim_text,
+        source_text=source_text,
+        parent_pointers=[],
+    )
+    assert repaired.start_char == 2
+    assert repaired.end_char == 2
+
+    off_position = HydratedTextPointer(
+        source_cluster_id="c",
+        start_char=1,
+        end_char=1,
+        verbatim_text=verbatim_text,
+    )
+    repaired = _try_rebase_pointer_span(
+        pointer=off_position,
+        verbatim_text=verbatim_text,
+        source_text=source_text,
+        parent_pointers=[],
+    )
+    assert repaired is off_position
+
+
+def test_rebase_pointer_span_returns_original_when_already_valid_or_unmatched():
+    """Valid spans and absent verbatim text are returned unchanged."""
+    from kg_doc_parser.workflow_ingest.layerwise_boundary_pipeline import (
+        _try_rebase_pointer_span,
+    )
+    from kg_doc_parser.workflow_ingest.semantics import HydratedTextPointer
+
+    source_text = "Alpha clause. Beta beta."
+
+    valid = HydratedTextPointer(
+        source_cluster_id="c",
+        start_char=0,
+        end_char=12,
+        verbatim_text="Alpha clause.",
+    )
+    assert (
+        _try_rebase_pointer_span(
+            pointer=valid,
+            verbatim_text="Alpha clause.",
+            source_text=source_text,
+            parent_pointers=[],
+        )
+        is valid
+    )
+
+    unmatched = HydratedTextPointer(
+        source_cluster_id="c",
+        start_char=3,
+        end_char=4,
+        verbatim_text="Zebra case.",
+    )
+    assert (
+        _try_rebase_pointer_span(
+            pointer=unmatched,
+            verbatim_text="Zebra case.",
+            source_text=source_text,
+            parent_pointers=[],
+        )
+        is unmatched
+    )
+
+
+def test_rebase_pointer_span_case_mismatch_fails_closed():
+    """Case-insensitive relocation is not attempted; validation rejects and retries."""
+    from kg_doc_parser.workflow_ingest.layerwise_boundary_pipeline import (
+        _try_rebase_pointer_span,
+    )
+    from kg_doc_parser.workflow_ingest.semantics import HydratedTextPointer
+
+    source_text = "Alpha clause. Beta beta."
+
+    pointer = HydratedTextPointer(
+        source_cluster_id="c",
+        start_char=1,
+        end_char=2,
+        verbatim_text="ALPHA CLAUSE.",
+    )
+
+    repaired = _try_rebase_pointer_span(
+        pointer=pointer,
+        verbatim_text="ALPHA CLAUSE.",
+        source_text=source_text,
+        parent_pointers=[],
+    )
+
+    assert repaired is pointer
+
 
 def test_llm_layer_pointer_schema_is_offset_only():
     schema_text = str(LLMCurrentLayerReview.model_json_schema())

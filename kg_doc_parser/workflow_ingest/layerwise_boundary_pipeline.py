@@ -133,7 +133,11 @@ def _try_rebase_pointer_span(
 ) -> HydratedTextPointer | LLMTextPointer:
     """Try to rebase a pointer span using verbatim_text as anchor.
 
-    Returns the original pointer if repair fails or span is already valid.
+    Matching is strict and case-sensitive. A unique exact match is always
+    rebased. When the verbatim text matches multiple locations, the span
+    snaps to the nearest match only when the current start_char is a
+    slight offset (strictly less than half the verbatim length); any other
+    ambiguous case fails closed and returns the original pointer.
     """
     # Check if current span already matches verbatim_text exactly
     start_char = _offset_value(_pointer_field(pointer, "start_char"), -1)
@@ -145,44 +149,40 @@ def _try_rebase_pointer_span(
         if current_slice == verbatim_text:
             return pointer  # Already valid
 
-    # Try to find verbatim_text in source_text
-    # First try exact match
-    match_idx = source_text.find(verbatim_text)
-    if match_idx >= 0:
-        # Check for uniqueness - if multiple matches, prefer the one closest to current span
-        second_match = source_text.find(verbatim_text, match_idx + 1)
-        if second_match < 0:
-            # Unique match found
-            new_start = match_idx
-            new_end = match_idx + len(verbatim_text) - 1  # Inclusive
-            return pointer.model_copy(
-                update={"start_char": new_start, "end_char": new_end}
-            )
-        else:
-            # Multiple matches - pick the one closest to original span
-            if start_char >= 0:
-                dist1 = abs(match_idx - start_char)
-                dist2 = abs(second_match - start_char)
-                best_match = match_idx if dist1 <= dist2 else second_match
-                new_start = best_match
-                new_end = best_match + len(verbatim_text) - 1
-                return pointer.model_copy(
-                    update={"start_char": new_start, "end_char": new_end}
-                )
+    # Collect every exact, case-sensitive match position of the verbatim text.
+    match_indices: list[int] = []
+    search_from = 0
+    while True:
+        match_idx = source_text.find(verbatim_text, search_from)
+        if match_idx < 0:
+            break
+        match_indices.append(match_idx)
+        search_from = match_idx + 1
 
-    # Try case-insensitive match as fallback
-    lower_source = source_text.lower()
-    lower_target = verbatim_text.lower()
-    ci_match_idx = lower_source.find(lower_target)
-    if ci_match_idx >= 0:
-        new_start = ci_match_idx
-        new_end = ci_match_idx + len(verbatim_text) - 1
-        return pointer.model_copy(
-            update={"start_char": new_start, "end_char": new_end}
+    if not match_indices:
+        # No exact match: fail closed; downstream validation rejects and retries.
+        return pointer
+
+    if len(match_indices) == 1:
+        new_start = match_indices[0]
+    else:
+        # Ambiguous exact matches: snap to the nearest one only for a slight
+        # offset; anything else fails closed rather than guessing.
+        if start_char < 0:
+            return pointer
+        snap_radius = len(verbatim_text) / 2
+        best_match = min(
+            match_indices,
+            key=lambda idx: (abs(idx - start_char), idx),
         )
+        if abs(best_match - start_char) >= snap_radius:
+            return pointer
+        new_start = best_match
 
-    # Could not repair - return original
-    return pointer
+    new_end = new_start + len(verbatim_text) - 1  # Inclusive
+    return pointer.model_copy(
+        update={"start_char": new_start, "end_char": new_end}
+    )
 
 def _proposal_validation_reason(
     *,
