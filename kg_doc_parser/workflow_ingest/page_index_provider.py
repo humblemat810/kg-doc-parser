@@ -34,6 +34,7 @@ from .providers import (
     ProviderDiagnostics,
     ProviderDiagnosticsSink,
     WorkflowProviderSettings,
+    apply_provider_guidance,
     build_chat_model_for_role,
     invoke_with_timeout,
 )
@@ -242,7 +243,12 @@ def _llm_page_outline(
                 payload = invoke_with_timeout(
                     lambda: structured.invoke(
                         [
-                            SystemMessage(content="You are a grounded page-index block assigner."),
+                            SystemMessage(
+                                content=apply_provider_guidance(
+                                    "You are a grounded page-index block assigner.",
+                                    provider_settings.guidance,
+                                )
+                            ),
                             HumanMessage(content=prompt),
                         ]
                     ),

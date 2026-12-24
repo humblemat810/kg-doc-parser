@@ -629,6 +629,26 @@ def _configured_max_output_tokens() -> int | None:
     return value
 
 
+def apply_provider_guidance(system_prompt: str, guidance: str | None) -> str:
+    """Append the advisory guidance block after a parser system prompt.
+
+    The ``guidance`` value is plain data resolved by the host (llm-wiki) layer
+    to the extraction attention scope (``extraction_guideline or guideline``).
+    kg-doc-parser never performs scope resolution. ``None`` or blank guidance
+    leaves the system prompt byte-identical, so the no-op default is preserved.
+    The guidance biases extraction attention only; it never changes validation,
+    grounding, span repair, or structured-output schemas (ADR never-validate
+    rule).
+    """
+
+    if guidance is None:
+        return system_prompt
+    block = guidance.strip()
+    if not block:
+        return system_prompt
+    return f"{system_prompt}\n{block}"
+
+
 class WorkflowProviderSettings(ModeSlicingMixin, BaseModel):
     default_include_modes: ClassVar[set[str]] = {"dto", "backend", "frontend", "llm"}
     include_unmarked_for_modes: ClassVar[set[str]] = {"dto", "backend", "frontend", "llm"}
@@ -726,6 +746,15 @@ class WorkflowProviderSettings(ModeSlicingMixin, BaseModel):
     embedding: Annotated[EmbeddingProviderConfig, DtoField(), BackendField(), FrontendField(), LLMField()] = Field(
         default_factory=EmbeddingProviderConfig
     )
+    # Advisory extraction guidance (ADR curation-guideline step 3). Plain data
+    # resolved by the host layer; None keeps every parser prompt byte-identical.
+    guidance: Annotated[
+        str | None,
+        DtoField(),
+        BackendField(),
+        FrontendField(),
+        LLMField(),
+    ] = None
 
     @model_validator(mode="after")
     def _check_parse_strategy_order(self) -> WorkflowProviderSettings:

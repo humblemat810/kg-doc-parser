@@ -84,6 +84,7 @@ from .parser_core import ParserPayload, ParserSourceMap, SplitStrategy
 from .providers import (
     ProviderDiagnosticValue,
     WorkflowProviderSettings,
+    apply_provider_guidance,
     build_chat_model_for_role,
     provider_call_metrics_snapshot,
 )
@@ -360,12 +361,13 @@ def build_layerwise_llm_callbacks(
                 return [
                     (
                         "system",
-                        (
+                        apply_provider_guidance(
                             "You are revising ONE semantic layer in an iterative document parsing workflow. "
                             "Return only structured data matching LLMBoundaryProposalBatch. "
                             "Propose grounded cutpoints only; the host will review and assemble the children. "
                             "Each cutpoint must include cut_reason plus exact text_before_cut and text_after_cut anchors. "
-                            "Never omit either anchor; copy both from the selected legal candidate when candidate_id is used."
+                            "Never omit either anchor; copy both from the selected legal candidate when candidate_id is used.",
+                            provider_settings.guidance,
                         ),
                     ),
                     ("human", safe_json_dumps(prompt_payload, sort_keys=True)),
@@ -679,9 +681,10 @@ def build_layerwise_llm_callbacks(
                     refinement_messages = [
                         (
                             "system",
-                            (
+                            apply_provider_guidance(
                                 "You are refining one ambiguous semantic cutpoint in a layered document parser. "
-                                "Return only structured data matching LLMBoundaryProposalBatch."
+                                "Return only structured data matching LLMBoundaryProposalBatch.",
+                                provider_settings.guidance,
                             ),
                         ),
                         (
@@ -1106,10 +1109,11 @@ def build_layerwise_llm_callbacks(
             return [
                 (
                     "system",
-                    (
+                    apply_provider_guidance(
                         "You are revising ONE semantic layer in an iterative document parsing workflow. "
                         "Return only structured data matching CurrentLayerResult. "
-                        "Produce grounded immediate children for the supplied parents and preserve layerwise semantics."
+                        "Produce grounded immediate children for the supplied parents and preserve layerwise semantics.",
+                        provider_settings.guidance,
                     ),
                 ),
                 ("human", safe_json_dumps(prompt_payload, sort_keys=True)),
