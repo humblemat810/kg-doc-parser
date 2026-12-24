@@ -33,6 +33,7 @@ from .providers import (
     ProviderDiagnostics,
     ProviderDiagnosticsSink,
     WorkflowProviderSettings,
+    apply_provider_guidance,
     build_chat_model_for_role,
     invoke_with_timeout,
 )
@@ -130,7 +131,12 @@ def refine_page_index_block_excerpts(
             payload = invoke_with_timeout(
                 lambda: structured.invoke(
                     [
-                        SystemMessage(content="You are a grounded excerpt refiner."),
+                        SystemMessage(
+                            content=apply_provider_guidance(
+                                "You are a grounded excerpt refiner.",
+                                provider_settings.guidance,
+                            )
+                        ),
                         HumanMessage(content=prompt),
                     ]
                 ),
@@ -361,7 +367,12 @@ def refine_page_index_summaries_hierarchically(
                     payload = invoke_with_timeout(
                         lambda prompt_text=prompt: structured.invoke(
                             [
-                                SystemMessage(content="You are a conservative hierarchical summary editor."),
+                                SystemMessage(
+                                    content=apply_provider_guidance(
+                                        "You are a conservative hierarchical summary editor.",
+                                        provider_settings.guidance,
+                                    )
+                                ),
                                 HumanMessage(content=prompt_text),
                             ]
                         ),
