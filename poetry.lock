@@ -2330,18 +2330,18 @@ referencing = ">=0.31.0"
 
 [[package]]
 name = "kogwistar"
-version = "0.8.9"
+version = "0.8.11"
 description = "Graph-native substrate for knowledge, conversation, workflow, provenance, replay, and MCP/REST tooling"
 optional = false
 python-versions = ">=3.11"
 groups = ["main"]
 files = [
-    {file = "kogwistar-0.8.9-cp312-abi3-macosx_10_12_x86_64.whl", hash = "sha256:37e4eb91ba6fb9c7458bc2a9d0562493e7ef2f0e6457c96748dfb40aa12b8771"},
-    {file = "kogwistar-0.8.9-cp312-abi3-macosx_11_0_arm64.whl", hash = "sha256:9afd0d49558a33af9f04beeebe2d6339fdef505f634f191b6554e54f71b9fcd6"},
-    {file = "kogwistar-0.8.9-cp312-abi3-manylinux_2_34_x86_64.whl", hash = "sha256:64196dff1ab250fd070f891b1f668712f8a421451581252b8f6e7879fa280171"},
-    {file = "kogwistar-0.8.9-cp312-abi3-win_amd64.whl", hash = "sha256:39087bcc150588439fd65e362eddfe143477a9fbd3ce334ffe590f381025051b"},
-    {file = "kogwistar-0.8.9-py3-none-any.whl", hash = "sha256:9bf450e67232aff587d6126be7f3f080ea62c3589ba6303c14f9fee911073ee7"},
-    {file = "kogwistar-0.8.9.tar.gz", hash = "sha256:6d0499201cef6d84afc6a396e3aaf65977b7f50fd4e03e42c455f7ccbb6e1060"},
+    {file = "kogwistar-0.8.11-cp312-abi3-macosx_10_12_x86_64.whl", hash = "sha256:6a3718044bb50706477a1da11eef03fb146c6198aee5479c68d8552d217b7723"},
+    {file = "kogwistar-0.8.11-cp312-abi3-macosx_11_0_arm64.whl", hash = "sha256:0e7b5b6d6f05c2c4d93fe61501739c6500e855b8cf045737b6cc06ef102cbad9"},
+    {file = "kogwistar-0.8.11-cp312-abi3-manylinux_2_34_x86_64.whl", hash = "sha256:c3da83b11ee1eb60ea73131f0e6c3b3cdc4063eb7e937fd4b48dfde48b223a95"},
+    {file = "kogwistar-0.8.11-cp312-abi3-win_amd64.whl", hash = "sha256:6373573dba342bb9cb21a08b80fc71151ced9b8b821e94dc0b62b69f3ff66aea"},
+    {file = "kogwistar-0.8.11-py3-none-any.whl", hash = "sha256:81038bbdbdc4a51459ba167ee1f3f15ca190f668c1c33fc94714f981fc278055"},
+    {file = "kogwistar-0.8.11.tar.gz", hash = "sha256:d30a6952b7129979cbda22d6784582a79594482d0f19849be5c6325a5e541e8d"},
 ]
 
 [package.dependencies]
@@ -6691,4 +6691,4 @@ vertex = ["langchain-google-vertexai"]
 [metadata]
 lock-version = "2.1"
 python-versions = "^3.12"
-content-hash = "612c8f6842d855571e4d7f12f474ff8ed826c28d89bd7bf5d963cd887385bbaf"
+content-hash = "22fd1ea3e8403dd6152083960582838f425029d5a6b358f63c486304cc06bef4"
